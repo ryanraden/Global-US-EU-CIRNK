@@ -1,0 +1,1937 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Geopolitical Wargame Dashboard: C-I-R-NK vs. U.S. & Regional Impacts</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <script src="https://unpkg.com/topojson@3"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #030712; color: #ffffff; }
+        .card { background-color: #111827; border: 1px solid #1f2937; border-radius: 0.75rem; }
+        /* UPDATED: Split tab and button styles for better adaptiveness */
+        .strategy-btn { cursor: pointer; transition: all 0.3s ease; white-space: nowrap; }
+        .tab, .actor-tab, .insight-tab, .regional-tab { 
+            cursor: pointer; 
+            transition: all 0.3s ease; 
+            white-space: nowrap; 
+            border-bottom: 2px solid transparent;
+            margin-bottom: -1px; /* Overlaps parent border for a clean look */
+        }
+        .tab.active, .actor-tab.active, .insight-tab.active, .regional-tab.active { 
+            color: #60a5fa; 
+            border-bottom-color: #60a5fa; 
+        }
+        .viz-btn { background-color: #374151; color: #ffffff; border: none; padding: 4px 10px; border-radius: 6px; font-size: 12px; }
+        .viz-btn.active { background-color: #60a5fa; color: #111827; font-weight: 600; }
+        .strategy-btn { display: flex; flex-direction: column; padding: 0.75rem; border: 1px solid #374151; border-radius: 0.5rem; }
+        .strategy-btn.active { background-color: #60a5fa; color: #111827; border-color: #60a5fa; }
+        .strategy-btn.active h4, .strategy-btn.active p { color: #111827; }
+        .strategy-btn:not(.active):hover { background-color: #1f2937; }
+        .tooltip { position: absolute; text-align: left; padding: 8px; font: 12px sans-serif; background: #1f2937; border: 1px solid #374151; border-radius: 8px; pointer-events: none; opacity: 0; color: #ffffff; max-width: 300px; z-index: 100; }
+        .slider-thumb::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 20px; height: 20px; background: #60a5fa; cursor: pointer; border-radius: 50%; }
+        .slider-thumb::-moz-range-thumb { width: 20px; height: 20px; background: #60a5fa; cursor: pointer; border-radius: 50%; }
+        .meter-background, .meter-baseline { fill: #374151; }
+        .meter-fill { transition: y 0.5s ease-out, height 0.5s ease-out; }
+        .actor-card { background-color: #1f2937; padding: 1rem; border-radius: 0.5rem; height: 100%; }
+        .info-icon { cursor: pointer; transition: color 0.2s; }
+        .threat-level { transition: all 0.5s ease; }
+        .sim-active-banner, .wildcard-active-banner { display: none; background-color: #f59e0b; color: #111827; font-weight: 600; text-align: center; padding: 0.5rem; border-radius: 0.5rem; margin-bottom: 1.5rem; }
+        .scenario-card.highlight { box-shadow: 0 0 15px rgba(96, 165, 250, 0.7); border-color: #60a5fa; }
+        .modal-backdrop { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background-color: rgba(0,0,0,0.7); z-index: 50; display: flex; align-items: center; justify-content: center; }
+        .modal-content { background-color: #111827; border: 1px solid #1f2937; border-radius: 0.75rem; width: 90%; max-width: 600px; max-height: 90vh; overflow-y: auto; }
+        
+        /* Map Styles */
+        .country { fill: #272f3d; stroke: #111827; stroke-width: 0.5px; }
+        .country:hover { fill: #374151; }
+        .graticule { fill: none; stroke: #374151; stroke-width: 0.5px; stroke-dasharray: 2,2; }
+        .hotspot-circle { cursor: pointer; stroke: rgba(255,255,255,0.7); stroke-width: 1px; animation: pulse-animation 3s infinite; transform-origin: center; transform-box: fill-box; }
+        #hotspot-map-container { position: relative; width: 100%; height: 0; padding-bottom: 58%; cursor: grab; background-color: #08142a; }
+        #hotspot-map-container:active { cursor: grabbing; }
+        #hotspot-map { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+
+        /* KPI Card Styles */
+        .kpi-card { background-color: #1f2937; padding: 1rem; border-radius: 0.5rem; border-left-width: 4px; transition: border-color 0.5s ease, background-color 0.3s; cursor: pointer; }
+        .kpi-card:hover { background-color: #374151; }
+        
+        /* Resource Monitor Progress Bar */
+        .progress-bar-bg { background-color: #374151; }
+        .progress-bar-fill { transition: width 0.5s ease-in-out; }
+
+        /* Info Warfare SVG styles */
+        .info-map-bg { fill: #1f2937; stroke: #4b5563; }
+        .info-map-node { fill: #9ca3af; }
+        .info-map-node-text { fill: #e5e7eb; font-size: 10px; text-anchor: middle; }
+        .info-flow-path { fill: none; stroke-opacity: 0.7; animation: dash-animation 2s linear infinite; }
+
+        /* Insight Bubble */
+        .insight-bubble {
+            display: none;
+            position: absolute;
+            top: 70px;
+            right: 1.5rem;
+            width: 320px;
+            background-color: #1f2937;
+            border: 1px solid #374151;
+            border-radius: 0.5rem;
+            padding: 1rem;
+            z-index: 40;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+        }
+        
+        @keyframes dash-animation {
+            to { stroke-dashoffset: 100; }
+        }
+        @keyframes pulse-animation {
+            0% { transform: scale(0.95); stroke-opacity: 1; }
+            50% { transform: scale(1.2); stroke-opacity: 0.3; }
+            100% { transform: scale(0.95); stroke-opacity: 1; }
+        }
+    </style>
+</head>
+<body class="p-4 md:p-6">
+
+    <div class="max-w-7xl mx-auto">
+        <!-- HEADER -->
+        <header class="card p-4 mb-6 text-center">
+            <div>
+                <h1 class="text-xl md:text-3xl font-bold text-white">Geopolitical Wargame Dashboard</h1>
+                <p class="text-sm md:text-md text-gray-300">Multi-Actor Strategic Engagement Model</p>
+            </div>
+        </header>
+        
+        <!-- INTRODUCTION -->
+        <div class="card p-6 mb-6">
+            <h2 class="text-lg font-semibold text-white mb-2">Wargame Premise</h2>
+            <p class="text-sm text-gray-300">
+                This simulation models the strategic competition between two primary blocs: the United States and its key allies, versus a coalescing axis of China, Iran, Russia, and North Korea (C-I-R-NK). The dashboard analyzes how various strategic postures and unforeseen "wildcard" events could shift the likelihood of different global scenarios, revealing cascading impacts on geopolitical hotspots, key global resources, and domestic stability.
+            </p>
+        </div>
+        
+        <div id="sim-active-banner" class="sim-active-banner">SIMULATION ACTIVE: Displaying impacts for the most likely scenario outcome.</div>
+        <div id="wildcard-active-banner" class="wildcard-active-banner"></div>
+
+
+        <!-- MACRO-LEVEL SIMULATION -->
+        <div class="card p-6 mb-6">
+             <h2 class="text-xl font-bold text-white mb-4 border-b border-gray-700 pb-3 flex items-center space-x-2">
+                <span>Part 1: Independent Scenario Likelihood Assessment</span>
+                <svg class="info-icon w-5 h-5 text-gray-400 hover:text-white" data-info-key="part1" data-info-type="section" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+             </h2>
+             <div class="grid grid-cols-1 lg:grid-cols-3 gap-8 pt-4">
+                 <div id="scenario-controls" class="lg:col-span-1">
+                     <p class="text-sm text-gray-300 mb-4">Set an independent likelihood score for each scenario. Actor postures in Part 2 will modify these scores.</p>
+                     <div class="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4">
+                         <div id="s1_card" class="scenario-card p-2 rounded-lg border border-transparent">
+                             <div class="flex-grow">
+                                 <label class="flex justify-between items-center text-md font-medium text-sky-300">S1: Managed Tensions <span id="s1_prob_display" class="font-semibold text-base">35</span></label>
+                                 <input id="s1_slider" type="range" min="0" max="100" value="35" class="w-full h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer slider-thumb mt-1">
+                                 <p class="text-xs text-gray-400 mt-1">A fragile status quo. Blocs coordinate but avoid direct alignment. Risks are elevated but contained.</p>
+                             </div>
+                         </div>
+                         <div id="s2_card" class="scenario-card p-2 rounded-lg border border-transparent">
+                             <div class="flex-grow">
+                                 <label class="flex justify-between items-center text-md font-medium text-amber-300">S2: Cohesive Bloc <span id="s2_prob_display" class="font-semibold text-base">20</span></label>
+                                 <input id="s2_slider" type="range" min="0" max="100" value="20" class="w-full h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer slider-thumb mt-1">
+                                 <p class="text-xs text-gray-400 mt-1">The C-I-R-NK axis solidifies, creating clear economic/security blocs. A new Cold War.</p>
+                             </div>
+                         </div>
+                         <div id="s3_card" class="scenario-card p-2 rounded-lg border border-transparent">
+                              <div class="flex-grow">
+                                 <label class="flex justify-between items-center text-md font-medium text-red-400">S3: Caribbean Crisis <span id="s3_prob_display" class="font-semibold text-base">10</span></label>
+                                 <input id="s3_slider" type="range" min="0" max="100" value="10" class="w-full h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer slider-thumb mt-1">
+                                 <p class="text-xs text-gray-400 mt-1">A direct or proxy conflict erupts in the Western Hemisphere, triggering a major regional shock.</p>
+                             </div>
+                         </div>
+                         <div id="s4_card" class="scenario-card p-2 rounded-lg border border-transparent">
+                             <div class="flex-grow">
+                                 <label class="flex justify-between items-center text-md font-medium text-purple-400">S4: Dual-Front Crisis <span id="s4_prob_display" class="font-semibold text-base">10</span></label>
+                                 <input id="s4_slider" type="range" min="0" max="100" value="10" class="w-full h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer slider-thumb mt-1">
+                                  <p class="text-xs text-gray-400 mt-1">The nightmare scenario. Two major crises erupt simultaneously, stretching U.S. resources to breaking point.</p>
+                             </div>
+                         </div>
+                         <div id="s5_card" class="scenario-card p-2 rounded-lg border border-transparent">
+                             <div class="flex-grow">
+                                 <label class="flex justify-between items-center text-md font-medium text-green-400">S5: Unexpected Detente <span id="s5_prob_display" class="font-semibold text-base">5</span></label>
+                                 <input id="s5_slider" type="range" min="0" max="100" value="5" class="w-full h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer slider-thumb mt-1">
+                                 <p class="text-xs text-gray-400 mt-1">A major breakthrough in U.S.-China relations leads to widespread de-escalation and cooperation.</p>
+                             </div>
+                         </div>
+                         <div id="s6_card" class="scenario-card p-2 rounded-lg border border-transparent">
+                             <div class="flex-grow">
+                                 <label class="flex justify-between items-center text-md font-medium text-slate-400">S6: Grey Zone Conflict <span id="s6_prob_display" class="font-semibold text-base">20</span></label>
+                                 <input id="s6_slider" type="range" min="0" max="100" value="20" class="w-full h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer slider-thumb mt-1">
+                                 <p class="text-xs text-gray-400 mt-1">A state of persistent, non-military conflict via cyber attacks, disinformation, and proxy wars.</p>
+                             </div>
+                         </div>
+                     </div>
+                     <div class="mt-8 grid grid-cols-2 gap-4">
+                          <button id="run_sim_button" class="w-full bg-amber-600 hover:bg-amber-700 text-white font-bold py-2 px-4 rounded-lg transition-colors">Run Simulation</button>
+                          <button id="reset_button" class="w-full bg-sky-600 hover:bg-sky-700 text-white font-bold py-2 px-4 rounded-lg transition-colors">Reset to Baseline</button>
+                     </div>
+                     <div class="mt-4">
+                         <button id="wildcard_button" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-4 rounded-lg transition-colors">Inject Wildcard Event</button>
+                     </div>
+                 </div>
+                 <div class="lg:col-span-2">
+                      <h3 class="text-lg font-semibold text-white mb-2">Normalized Outcome Distribution</h3>
+                      <div id="simulation_chart" class="w-full h-64"></div>
+                      <div id="tooltip" class="tooltip"></div>
+                 </div>
+             </div>
+        </div>
+
+        <!-- ACTOR STRATEGY SIMULATION & GLOBAL IMPACT -->
+        <div class="card p-6 mb-6">
+            <h2 class="text-xl font-bold text-white mb-4 border-b border-gray-700 pb-3 flex items-center space-x-2">
+                <span>Part 2: Actor Strategy Simulation & Global Impact</span>
+                <svg class="info-icon w-5 h-5 text-gray-400 hover:text-white" data-info-key="part2" data-info-type="section" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+            </h2>
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 items-start pt-4">
+                <!-- Left Side: Strategy Selection -->
+                <div>
+                    <h3 class="text-lg font-semibold text-white mb-2 flex items-center space-x-2">
+                        <span>INPUT: Actor Strategic Postures</span>
+                        <svg class="info-icon w-5 h-5 text-gray-400 hover:text-white" data-info-key="part2_input" data-info-type="section" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                    </h3>
+                    <p class="text-sm text-gray-300 mb-4">Select a strategy for each major power to see their combined effect on the scenario likelihoods.</p>
+                    <!-- UPDATED: Changed from overflow-x-auto to flex-wrap for better mobile adaptability -->
+                    <div id="actor-strategy-tabs" class="border-b border-gray-700 flex flex-wrap">
+                        <!-- UPDATED: Removed border-b-2 class from all tabs; it's now handled in CSS -->
+                        <div class="actor-tab active p-3" data-actor="us">U.S.</div>
+                        <div class="actor-tab p-3" data-actor="cn">China</div>
+                        <div class="actor-tab p-3" data-actor="ru">Russia</div>
+                        <div class="actor-tab p-3" data-actor="in">India</div>
+                        <div class="actor-tab p-3" data-actor="eu">E.U.</div>
+                        <div class="actor-tab p-3" data-actor="me">Mid. East</div>
+                    </div>
+                    <div id="actor-strategy-content"> <!-- Content will be injected here --> </div>
+                </div>
+
+                <!-- Right Side: Impact Visualizations -->
+                <div class="lg:border-l lg:border-gray-700 lg:pl-8">
+                    <div class="flex justify-between items-center mb-2">
+                         <h3 class="text-lg font-semibold text-white flex items-center space-x-2">
+                             <span>OUTPUT: Projected Global Impact</span>
+                             <svg class="info-icon w-5 h-5 text-gray-400 hover:text-white" data-info-key="part2_output" data-info-type="section" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                         </h3>
+                         <div id="viz-switcher" class="flex space-x-1 p-1 bg-gray-900 rounded-lg">
+                              <button id="viz-btn-meter" class="viz-btn active">Meters</button>
+                              <button id="viz-btn-radar" class="viz-btn">Radar</button>
+                         </div>
+                    </div>
+                    <p id="impact-description" class="text-sm text-gray-300 mb-4">Weighted-average risk levels based on the current scenario probabilities.</p>
+                    
+                    <div id="meter-container" class="grid grid-cols-2 sm:grid-cols-4 gap-x-2 gap-y-4 text-center mt-6"></div>
+                    <div id="radar-container" class="hidden w-full aspect-square max-w-sm mx-auto mt-6">
+                        <div id="radar-chart-switcher" class="flex justify-center space-x-1 mb-2">
+                             <button id="radar-btn-macro" class="viz-btn active">Macro-Economic</button>
+                             <button id="radar-btn-strategic" class="viz-btn">Strategic/Sectoral</button>
+                        </div>
+                        <svg id="radar-chart"></svg>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- GEOPOLITICAL HOTSPOT ANALYSIS -->
+        <div class="card p-6 mb-6">
+            <h2 class="text-xl font-bold text-white mb-4 border-b border-gray-700 pb-3">Geopolitical Hotspot Analysis</h2>
+            <p class="text-sm text-gray-300 mb-4">Scroll to zoom and drag to pan the map. Click a hotspot for detailed analysis.</p>
+            <div id="hotspot-map-container" class="rounded-lg overflow-hidden">
+                <svg id="hotspot-map"></svg>
+            </div>
+            <div id="hotspot-tooltip" class="tooltip"></div>
+        </div>
+        
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+            <!-- KEY PERFORMANCE INDICATORS -->
+            <div class="lg:col-span-2 card p-6">
+                <h2 class="text-xl font-bold text-white mb-4 border-b border-gray-700 pb-3">Key Indicators & Domestic Landscape</h2>
+                <div id="kpi-container" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 pt-4">
+                    <!-- KPI Cards will be injected here by JS -->
+                </div>
+            </div>
+
+            <!-- STRATEGIC RESOURCE MONITOR -->
+            <div class="card p-6">
+                 <h2 class="text-xl font-bold text-white mb-4 border-b border-gray-700 pb-3">Strategic Resource Monitor</h2>
+                 <p class="text-sm text-gray-300 -mt-2 mb-4">Tracks the logistical health of each bloc. Protracted conflict in high-impact scenarios (S3, S4) will degrade these resources over time.</p>
+                 <div id="resource-monitor-container" class="pt-4 space-y-4">
+                     <!-- Resource bars injected here -->
+                 </div>
+            </div>
+        </div>
+
+        <!-- REGIONAL & ACTOR DEEP DIVE -->
+        <div class="card mb-6">
+            <h2 class="text-xl font-bold text-white mb-4 border-b border-gray-700 pb-3 p-6 flex items-center space-x-2">
+                <span>Part 3: Regional & Actor Deep Dive</span>
+                <svg class="info-icon w-5 h-5 text-gray-400 hover:text-white" data-info-key="part3" data-info-type="section" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+            </h2>
+             <div class="border-b border-gray-700 flex flex-wrap px-6">
+                 <div class="tab active p-4" data-content="regional">Regional Deep Dive</div>
+                 <div class="tab p-4" data-content="actors">Actor Profiles</div>
+                 <div class="tab p-4" data-content="timeline">Indicators & Timeline</div>
+            </div>
+            <div class="p-6">
+                <div id="content-regional">
+                     <div class="border-b border-gray-700 mb-4 flex flex-wrap">
+                         <div class="regional-tab active p-3" data-content="africa">Africa</div>
+                         <div class="regional-tab p-3" data-content="latam">Latin America</div>
+                         <div class="regional-tab p-3" data-content="caribbean">The Caribbean</div>
+                    </div>
+                    <div id="reg-content-africa" class="regional-content"></div>
+                    <div id="reg-content-latam" class="regional-content hidden"></div>
+                    <div id="reg-content-caribbean" class="regional-content hidden"></div>
+                </div>
+                <div id="content-actors" class="hidden grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+                <div id="content-timeline" class="hidden">
+                     <h3 class="text-lg font-bold text-white mb-4">Leading Indicators to Monitor</h3>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                        <div>
+                            <h4 class="font-semibold text-white mb-2">0-30 Days (Immediate)</h4>
+                            <ul class="list-disc list-inside space-y-2 text-gray-300 text-sm">
+                                <li>U.S. naval asset movements (SOUTHCOM, INDOPACOM).</li>
+                                <li>Rhetoric from KCNA (North Korean News Agency).</li>
+                                <li>Emergency UNSC or CARICOM meetings.</li>
+                                <li>Spikes in shipping insurance premia for Caribbean routes.</li>
+                            </ul>
+                        </div>
+                        <div>
+                            <h4 class="font-semibold text-white mb-2">30-90 Days (Near-Term)</h4>
+                             <ul class="list-disc list-inside space-y-2 text-gray-300 text-sm">
+                                <li>Activation of China-Brazil currency swap lines.</li>
+                                <li>Public statements from India distancing itself from DPRK.</li>
+                                <li>U.S. secondary sanctions warnings to specific entities.</li>
+                                <li>Joint C-I-R-NK statements from SCO/BRICS meetings.</li>
+                            </ul>
+                        </div>
+                        <div>
+                            <h4 class="font-semibold text-white mb-2">90-180+ Days (Medium-Term)</h4>
+                             <ul class="list-disc list-inside space-y-2 text-gray-300 text-sm">
+                                <li>Announcement of joint military exercises (any combination of the bloc).</li>
+                                <li>Evidence of Russian/Chinese arms transfers to Venezuela.</li>
+                                <li>Significant shifts in African nations' voting patterns at the UN.</li>
+                                <li>Progress on non-dollar payment systems (e.g., BRICS Bridge).</li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- STRATEGIC INSIGHTS & PLAYBOOK -->
+        <div class="card p-6 mb-6">
+             <h2 class="text-xl font-bold text-white mb-4 border-b border-gray-700 pb-3">Part 4: Adaptive Strategic Playbook</h2>
+             <div class="border-b border-gray-700 flex flex-wrap">
+                 <div class="insight-tab active p-4" data-tab="military">Military & Flashpoints</div>
+                 <div class="insight-tab p-4" data-tab="political">Political & Diplomatic</div>
+                 <div class="insight-tab p-4" data-tab="financial">Financial & Market</div>
+                 <div class="insight-tab p-4" data-tab="cyber">Information & Cyber</div>
+            </div>
+             <div class="pt-6">
+                 <div id="insight-content-military"></div>
+                 <div id="insight-content-political" class="hidden"></div>
+                 <div id="insight-content-financial" class="hidden"></div>
+                 <div id="insight-content-cyber" class="hidden"></div>
+             </div>
+        </div>
+        
+        <!-- INFORMATION WARFARE MODULE -->
+        <div class="card p-6 relative"> <!-- Added relative positioning -->
+             <h2 class="text-xl font-bold text-white mb-4 border-b border-gray-700 pb-3 flex items-center justify-between">
+                <div class="flex items-center space-x-2">
+                    <span>Part 5: Information & Cyber Domain Analysis</span>
+                    <svg class="info-icon w-5 h-5 text-gray-400 hover:text-white" data-info-key="part5" data-info-type="section" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                </div>
+                <!-- NEW: Insight button -->
+                <button id="info-warfare-insight-btn" class="text-sm bg-sky-600 hover:bg-sky-700 text-white font-semibold py-1 px-3 rounded-lg transition-colors flex items-center space-x-2">
+                    <span>Insight</span>
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" /></svg>
+                </button>
+            </h2>
+
+            <!-- NEW: Insight Bubble -->
+            <div id="info-warfare-insight-bubble" class="insight-bubble">
+                <h4 id="info-warfare-insight-title" class="font-bold text-white mb-2"></h4>
+                <div id="info-warfare-insight-content" class="text-sm text-gray-300"></div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6 pt-4">
+                <div class="md:col-span-2">
+                    <h3 class="text-lg font-semibold text-white mb-2">Global Information Flow</h3>
+                    <p class="text-sm text-gray-400 mb-4">Visualizes the intensity and origin of disinformation campaigns and major cyber attacks between blocs. Thicker, faster-moving lines indicate higher activity.</p>
+                    <div id="info-warfare-viz" class="w-full h-64 md:h-80 bg-gray-900 rounded-lg"></div>
+                </div>
+                <div>
+                    <h3 class="text-lg font-semibold text-white mb-2">Domain Indicators</h3>
+                    <p class="text-sm text-gray-400 mb-4">Current threat levels in the information space, driven by the global scenario.</p>
+                    <div id="info-warfare-metrics" class="space-y-4"></div>
+                </div>
+            </div>
+        </div>
+
+
+        <!-- MODALS -->
+        <div id="strategy-modal" class="modal-backdrop hidden">
+            <div class="modal-content p-6">
+                <div class="flex justify-between items-center mb-4">
+                    <h3 id="modal-title" class="text-xl font-bold"></h3>
+                    <button id="modal-close-btn" class="text-gray-400 hover:text-white text-3xl">&times;</button>
+                </div>
+                <div id="modal-content" class="text-sm text-gray-300 space-y-3"></div>
+            </div>
+        </div>
+        
+        <div id="hotspot-modal" class="modal-backdrop hidden">
+            <div class="modal-content p-6">
+                <div class="flex justify-between items-center mb-4">
+                    <h3 id="hotspot-modal-title" class="text-xl font-bold"></h3>
+                    <button id="hotspot-modal-close-btn" class="text-gray-400 hover:text-white text-3xl">&times;</button>
+                </div>
+                <div id="hotspot-modal-content" class="text-sm text-gray-300 space-y-4"></div>
+            </div>
+        </div>
+        
+        <div id="kpi-modal" class="modal-backdrop hidden">
+            <div class="modal-content p-6">
+                <div class="flex justify-between items-center mb-4">
+                    <h3 id="kpi-modal-title" class="text-xl font-bold"></h3>
+                    <button id="kpi-modal-close-btn" class="text-gray-400 hover:text-white text-3xl">&times;</button>
+                </div>
+                <div id="kpi-modal-content" class="text-sm text-gray-300 space-y-4">
+                    <div id="kpi-modal-text"></div>
+                    <div id="kpi-modal-chart" class="w-full h-64 mt-4"></div>
+                </div>
+            </div>
+        </div>
+
+        <div id="wildcard-modal" class="modal-backdrop hidden">
+            <div class="modal-content p-6">
+                <div class="flex justify-between items-center mb-4">
+                    <h3 id="wildcard-modal-title" class="text-xl font-bold text-amber-400">WILDCARD EVENT</h3>
+                    <button id="wildcard-modal-close-btn" class="text-gray-400 hover:text-white text-3xl">&times;</button>
+                </div>
+                <div id="wildcard-modal-content" class="text-sm text-gray-300 space-y-4"></div>
+            </div>
+        </div>
+
+        <div id="info-modal" class="modal-backdrop hidden">
+            <div class="modal-content p-6">
+                <div class="flex justify-between items-center mb-4">
+                    <h3 id="info-modal-title" class="text-xl font-bold"></h3>
+                    <button id="info-modal-close-btn" class="text-gray-400 hover:text-white text-3xl">&times;</button>
+                </div>
+                <div id="info-modal-content" class="text-sm text-gray-300 space-y-3"></div>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            // DATA & CONFIG
+            const baselineScores = { s1: 35, s2: 20, s3: 10, s4: 10, s5: 5, s6: 20 };
+            let likelihoodScores = { ...baselineScores };
+            let probabilities = {};
+            let preWildcardScores = null;
+            
+            let selectedStrategies = { us: 'baseline', cn: 'baseline', ru: 'baseline', in: 'baseline', eu: 'baseline', me: 'baseline' };
+             const strategyModifiers = {
+                 us: { baseline: { s1: 0, s2: 0, s3: 0, s4: 0, s5: 0, s6: 0 }, engagement: { s1: 5, s2: -5, s3: -5, s4: -5, s5: 10, s6: -5 }, containment: { s1: -10, s2: 5, s3: 5, s4: 5, s5: -10, s6: 5 } },
+                 cn: { baseline: { s1: 0, s2: 0, s3: 0, s4: 0, s5: 0, s6: 0 }, expansion: { s1: -5, s2: 10, s3: 0, s4: 0, s5: -5, s6: 5 }, coercion: { s1: -10, s2: 5, s3: 5, s4: 10, s5: -10, s6: 10 } },
+                 ru: { baseline: { s1: 0, s2: 0, s3: 0, s4: 0, s5: 0, s6: 0 }, spoiler: { s1: -5, s2: 0, s3: 5, s4: 5, s5: -5, s6: 15 }, pivot: { s1: 5, s2: 5, s3: -5, s4: -5, s5: 0, s6: 0 } },
+                 in: { baseline: { s1: 0, s2: 0, s3: 0, s4: 0, s5: 0, s6: 0 }, west: { s1: 10, s2: -10, s3: 0, s4: 0, s5: 5, s6: -5 }, eurasia: { s1: -10, s2: 10, s3: 0, s4: 0, s5: -5, s6: 5 } },
+                 eu: { baseline: { s1: 0, s2: 0, s3: 0, s4: 0, s5: 0, s6: 0 }, unity: { s1: 5, s2: -5, s3: -5, s4: -5, s5: 10, s6: -5 }, autonomy: { s1: 0, s2: 0, s3: 0, s4: 0, s5: 5, s6: 0 } },
+                 me: { baseline: { s1: 0, s2: 0, s3: 0, s4: 0, s5: 0, s6: 0 }, pro_west: { s1: 5, s2: -5, s3: -5, s4: -5, s5: 5, s6: 0 }, multi_polar: { s1: 0, s2: 5, s3: 5, s4: 0, s5: 0, s6: 5 } }
+            };
+            const scenarioImpacts = {
+                volatility: { s1: 10, s2: 40, s3: 70, s4: 95, s5: -10, s6: 50 }, oil: { s1: 5, s2: 20, s3: 60, s4: 85, s5: -15, s6: 30 },
+                supply: { s1: 15, s2: 50, s3: 65, s4: 90, s5: -5, s6: 60 }, trade: { s1: 10, s2: 60, s3: 80, s4: 95, s5: -5, s6: 40 },
+                tech: { s1: 15, s2: 70, s3: 50, s4: 90, s5: -10, s6: 75 }, food: { s1: 5, s2: 45, s3: 75, s4: 90, s5: -5, s6: 50 },
+                minerals: { s1: 10, s2: 75, s3: 40, s4: 85, s5: -5, s6: 60 }, sanctions: { s1: 20, s2: 80, s3: 90, s4: 100, s5: -15, s6: 65 }
+            };
+            const impactCategories = {
+                macro: [ { id: 'volatility', name: 'Market Vol.' }, { id: 'oil', name: 'Oil Price' }, { id: 'supply', name: 'Supply Chain' }, { id: 'trade', name: 'Trade Flow' } ],
+                strategic: [ { id: 'tech', name: 'Tech Sector' }, { id: 'food', name: 'Food Security' }, { id: 'minerals', name: 'Crit. Minerals' }, { id: 'sanctions', name: 'Sanctions' } ]
+            };
+            const scenarioDrivenStrategies = {
+                s1: { us: 'baseline', cn: 'baseline', ru: 'baseline', in: 'baseline', eu: 'baseline', me: 'baseline' },
+                s2: { us: 'containment', cn: 'expansion', ru: 'pivot', in: 'eurasia', eu: 'autonomy', me: 'multi_polar' },
+                s3: { us: 'containment', cn: 'coercion', ru: 'spoiler', in: 'baseline', eu: 'unity', me: 'pro_west' },
+                s4: { us: 'containment', cn: 'coercion', ru: 'spoiler', in: 'eurasia', eu: 'unity', me: 'multi_polar' },
+                s5: { us: 'engagement', cn: 'expansion', ru: 'pivot', in: 'west', eu: 'unity', me: 'pro_west' },
+                s6: { us: 'containment', cn: 'coercion', ru: 'spoiler', in: 'eurasia', eu: 'autonomy', me: 'multi_polar' }
+            };
+            const hotspotsData = [
+                { name: "Taiwan Strait", coords: [121, 24], baseline: 50, impacts: {s1: -10, s2: 30, s3: 10, s4: 50, s5: -20, s6: 15 } },
+                { name: "Ukraine", coords: [35, 49], baseline: 65, impacts: { s1: 0, s2: 15, s3: 10, s4: 35, s5: -15, s6: 10 } },
+                { name: "Korean Peninsula", coords: [127, 37], baseline: 40, impacts: { s1: 0, s2: 10, s3: 5, s4: 60, s5: -10, s6: 10 } },
+                { name: "Venezuela/Guyana", coords: [-60, 6], baseline: 25, impacts: { s1: -10, s2: 5, s3: 75, s4: 75, s5: -10, s6: 20 } },
+                { name: "South China Sea", coords: [113, 14], baseline: 35, impacts: { s1: 0, s2: 40, s3: 5, s4: 25, s5: -15, s6: 15 } },
+                { name: "Sahel Region", coords: [5, 15], baseline: 30, impacts: {s1: 0, s2: 10, s3: 20, s4: 25, s5: -5, s6: 30 } }
+            ];
+            const hotspotDetails = {
+                "Taiwan Strait": {
+                    title: "Flashpoint: Taiwan Strait",
+                    content: `
+                        <p><b>Situation:</b> China's escalating military, diplomatic, and economic pressure on Taiwan is met by a strengthening U.S. commitment to the island's defense, creating the world's most dangerous flashpoint.</p>
+                        <p><b>Key Actors:</b> People's Republic of China (PRC), Taiwan (ROC), United States, Japan.</p>
+                        <p><b>Potential Triggers:</b> A formal declaration of Taiwanese independence; a major U.S. arms sale perceived as offensive; an accidental collision between military assets leading to escalation.</p>
+                        <p><b>Stakes:</b> A conflict would instantly halt over 50% of the world's semiconductor production (TSMC), trigger a global economic depression, and could escalate to a great power war between nuclear states.</p>`
+                },
+                "Ukraine": {
+                    title: "Warzone: Ukraine",
+                    content: `
+                        <p><b>Situation:</b> A brutal, protracted war of attrition following Russia's full-scale invasion. The conflict has become a testing ground for modern warfare, from drones to cyber attacks, with immense human and economic costs.</p>
+                        <p><b>Key Actors:</b> Ukraine, Russian Federation, NATO member states (led by the U.S.), European Union.</p>
+                        <p><b>Potential Triggers:</b> Collapse of a major section of the frontline; direct clash between Russian and NATO forces (e.g., over the Black Sea); use of tactical nuclear weapons.</p>
+                        <p><b>Stakes:</b> The sovereignty of a European nation, the future of the European security architecture, global food and energy security, and the credibility of international law.</p>`
+                },
+                "Korean Peninsula": {
+                    title: "Brinkmanship: Korean Peninsula",
+                    content: `
+                        <p><b>Situation:</b> North Korea continues its rapid development of nuclear weapons and ballistic missiles, using the diplomatic cover provided by China and Russia to ignore international sanctions and pressure.</p>
+                        <p><b>Key Actors:</b> North Korea (DPRK), South Korea (ROK), United States, China, Japan.</p>
+                        <p><b>Potential Triggers:</b> A seventh North Korean nuclear test; a significant border incursion or naval skirmish in the West Sea; a miscalculated missile launch that threatens a neighboring country.</p>
+                        <p><b>Stakes:</b> The highest risk of rapid escalation to nuclear conflict anywhere in the world. A war would cause catastrophic casualties and devastate the economies of South Korea and Japan, key pillars of the global supply chain.</p>`
+                },
+                "Venezuela/Guyana": {
+                    title: "Resource Conflict: Venezuela/Guyana",
+                    content: `
+                        <p><b>Situation:</b> Venezuela has revived a centuries-old territorial claim over the oil-rich Essequibo region of Guyana, which contains massive offshore oil discoveries. This creates a volatile resource-driven conflict in the U.S. sphere of influence.</p>
+                        <p><b>Key Actors:</b> Venezuela, Guyana, United States, Brazil, CARICOM, China (as a major investor).</p>
+                        <p><b>Potential Triggers:</b> A direct Venezuelan military incursion into Essequibo; an attempt to blockade Guyanese oil exports; political instability in Venezuela leading to a diversionary war.</p>
+                        <p><b>Stakes:</b> Potential disruption to a significant new source of global oil supply; regional stability in South America; a test of U.S. commitment to the Monroe Doctrine in an era of great power competition.</p>`
+                },
+                 "South China Sea": {
+                    title: "Maritime Contest: South China Sea",
+                    content: `
+                        <p><b>Situation:</b> China's expansive "nine-dash line" claim overlaps with the exclusive economic zones of numerous Southeast Asian nations. Beijing uses its coast guard and maritime militia to enforce its claims, creating constant friction.</p>
+                        <p><b>Key Actors:</b> China, Vietnam, Philippines, Malaysia, Brunei, United States (conducting Freedom of Navigation Operations).</p>
+                        <p><b>Potential Triggers:</b> A clash between Chinese and another nation's coast guard vessels (e.g., at Second Thomas Shoal); a Chinese blockade of a feature held by another claimant; a collision involving a U.S. naval vessel.</p>
+                        <p><b>Stakes:</b> The security of over $3 trillion in global trade that passes through the waterway annually; the principle of freedom of navigation and international maritime law (UNCLOS).</p>`
+                },
+                 "Sahel Region": {
+                    title: "Zone of Instability: The Sahel",
+                    content: `
+                        <p><b>Situation:</b> A "coup belt" across West and Central Africa has seen state authority collapse, creating vast ungoverned spaces. This vacuum is filled by a complex mix of jihadist insurgencies and Russian-backed private military companies (PMCs).</p>
+                        <p><b>Key Actors:</b> Governments of Mali, Burkina Faso, Niger; Al-Qaeda & ISIS affiliates; Russian PMCs (Wagner Group); France, EU, United States.</p>
+                        <p><b>Potential Triggers:</b> The fall of another regional government to a coup or insurgency; a major terrorist attack with international casualties; a direct clash between Western counter-terror forces and Russian PMCs.</p>
+                        <p><b>Stakes:</b> The region is becoming a new global epicenter for terrorism, a primary driver of migration flows towards Europe, and a key source of strategic minerals like uranium.</p>`
+                }
+            };
+             const strategyOptions = {
+                 us: [ {id: 'baseline', name: 'Baseline', desc: 'Current mix of tariff pressure, sanctions, deterrence.', reasoning: 'Represents the current strategic path, balancing economic pressure against alliance cohesion. Aims to deter aggression without forcing neutral powers like India into the opposing bloc.'}, {id: 'engagement', name: 'Diplomatic Engagement', desc: 'Prioritize de-escalation with China and use dialogue.', reasoning: 'Aims to split the opposing bloc by offering concessions and finding common ground. Risks being perceived as weakness, but could increase global stability and lead to a positive-sum outcome (S5).'}, {id: 'containment', name: 'Aggressive Containment', desc: 'Escalate economic pressure and military presence.', reasoning: 'Adopts a hardline posture to impose maximum cost on the entire bloc. Aims to deter through strength, but carries a high risk of forcing neutral powers closer to the bloc and increasing the probability of a crisis scenario (S3/S4).'} ],
+                 cn: [ {id: 'baseline', name: 'Baseline', desc: 'Continue economic outreach and military modernization.', reasoning: 'A steady-state strategy focused on long-term technological and military parity. Uses economic tools (BRI) to build influence while avoiding immediate, overt military confrontation.'}, {id: 'expansion', name: 'Economic Expansion', desc: 'Aggressively push BRI & non-dollar trade systems.', reasoning: 'Doubles down on using economic statecraft as the primary tool of power projection. Aims to create a Sino-centric global economy, increasing the costs of U.S. sanctions and solidifying the bloc\'s economic foundations.'}, {id: 'coercion', name: 'Military Coercion', desc: 'Increase pressure on Taiwan and in South China Sea.', reasoning: 'Uses the global focus on other crises (Caribbean, Ukraine) as a window of opportunity to press its territorial claims. Tests U.S. resolve and its ability to manage a two-front conflict.'} ],
+                 ru: [ {id: 'baseline', name: 'Baseline', desc: 'Sustain Ukraine war; leverage energy and spoiler role.', reasoning: 'Focuses on the primary objective of the Ukraine conflict while using its position in the C-I-R-NK bloc to secure its economy against Western sanctions and maintain diplomatic relevance.'}, {id: 'spoiler', name: 'Global Spoiler', desc: 'Actively fuel crises and disinformation to divide U.S. focus.', reasoning: 'A classic asymmetric strategy. By encouraging instability and flooding the information space (S6), Russia forces the U.S. to stretch its military and diplomatic resources, reducing focus on Ukraine.'}, {id: 'pivot', name: 'Pivot to East', desc: 'Deepen economic and military reliance on China.', reasoning: 'Accepts a junior-partner role to China in exchange for a long-term economic and security lifeline. This solidifies the Eurasian core of the bloc at the cost of Russian strategic independence.'} ],
+                 in: [ {id: 'baseline', name: 'Strategic Autonomy', desc: 'Balance ties between West and Eurasian bloc.', reasoning: 'India\'s traditional foreign policy. Aims to maximize its own freedom of action by refusing to align with either bloc, purchasing Russian oil, participating in the Quad, and developing its domestic capabilities.'}, {id: 'west', name: 'Pro-West Tilt', desc: 'Align more closely with the Quad on security and tech.', reasoning: 'A strategic choice that the long-term threat from China outweighs the benefits of non-alignment. This would involve sacrificing cheaper Russian energy and arms for deeper integration with Western defense and tech ecosystems.'}, {id: 'eurasia', name: 'Eurasian Alignment', desc: 'Prioritize BRICS/SCO; deepen ties with Russia/China.', reasoning: 'A reaction to perceived Western pressure or unreliability. This posture would see India prioritize continental partnerships, potentially de-escalating its border dispute with China in exchange for economic and security guarantees within the bloc.'} ],
+                 eu: [ {id: 'baseline', name: 'Baseline', desc: 'Maintain current levels of US cooperation and defense spending.', reasoning: 'Represents the status quo, where the EU balances its economic relationship with China and its security alliance with the U.S., while managing the protracted Ukraine conflict.'}, {id: 'unity', name: 'Transatlantic Unity', desc: 'Fully align with U.S. on security and economic policy.', reasoning: 'A choice to prioritize the security alliance with the U.S. above all, accepting the economic costs of decoupling from China to present a united front. Greatly increases stability in a crisis.'}, {id: 'autonomy', name: 'Strategic Autonomy', desc: 'Develop independent defense capacity; act as third pole.', reasoning: 'The EU seeks to become a geopolitical power in its own right, capable of acting independently of U.S. foreign policy. This could create friction with the U.S. but also open new diplomatic channels.'} ],
+                 me: [ {id: 'baseline', name: 'Baseline', desc: 'Balance security ties with U.S. and economic ties with China.', reasoning: 'Key producers like Saudi Arabia and the UAE continue to rely on the U.S. security umbrella while expanding trade and energy sales to China, hedging their bets in a multi-polar world.'}, {id: 'pro_west', name: 'Pro-West Alignment', desc: 'Prioritize U.S. security partnership and normalize relations.', reasoning: 'In response to a direct threat (e.g., from Iran), key Gulf states align closely with the U.S. and its regional allies, prioritizing security over economic diversification. This would stabilize oil markets in a crisis.'}, {id: 'multi_polar', name: 'Multi-Polar Hedging', desc: 'Strengthen ties with BRICS+ and de-dollarize oil trade.', reasoning: 'Led by a desire for greater independence from U.S. policy, key producers actively build out non-Western financial and security structures. This raises the risk of oil price shocks during a crisis.'} ]
+            };
+            const playbookData = {
+                baseline: { 
+                    military: `<h3 class="text-lg font-bold text-white mb-4">Blended Outlook: Flashpoint Threat Assessment</h3><div class="grid grid-cols-1 md:grid-cols-3 gap-6"><div class="bg-gray-900 p-4 rounded-lg"><h4 class="font-semibold">Taiwan Strait</h4><div id="threat-taiwan" class="threat-level text-lg font-bold my-2 p-2 rounded text-center">ELEVATED</div><p class="text-xs text-gray-300">Persistent PLA activity below the threshold of war. U.S. deterrence posture remains credible but is stretched by global commitments. Miscalculation risk is a constant concern.</p></div><div class="bg-gray-900 p-4 rounded-lg"><h4 class="font-semibold">Ukraine</h4><div id="threat-ukraine" class="threat-level text-lg font-bold my-2 p-2 rounded text-center">HIGH</div><p class="text-xs text-gray-300">War of attrition continues. Russian objectives are contained but not defeated. Western support is steady but faces domestic political headwinds. Risk of spillover remains.</p></div><div class="bg-gray-900 p-4 rounded-lg"><h4 class="font-semibold">Korean Peninsula</h4><div id="threat-korea" class="threat-level text-lg font-bold my-2 p-2 rounded text-center">SEVERE</div><p class="text-xs text-gray-300">DPRK continues missile testing, leveraging the C-I-R bloc's diplomatic cover to avoid consequences. Risk of localized provocation is high.</p></div></div>`,
+                    political: `<h3 class="text-lg font-bold text-white mb-4">Blended Outlook: Diplomatic Playbook</h3><div class="grid grid-cols-1 md:grid-cols-2 gap-6"><div><h4 class="font-semibold text-white mb-2">Key Diplomatic Levers</h4><ul class="list-disc list-inside space-y-2 text-gray-300 text-sm"><li>Prioritize keeping India from fully aligning with the C-I-R bloc through consistent, high-level engagement.</li><li>Focus on specific, shared interests (e.g., counter-terrorism, maritime security) to maintain functional cooperation with neutral states.</li><li>Utilize international forums to highlight breaches of international law, creating diplomatic costs for aggressive actions.</li></ul></div><div><h4 class="font-semibold text-white mb-2">Alliance Management</h4><ul class="list-disc list-inside space-y-2 text-gray-300 text-sm"><li>Reinforce the Quad as a primarily non-military partnership focused on providing public goods (vaccines, infrastructure).</li><li>Maintain strong, visible security commitments to treaty allies in Asia (Japan, South Korea) and Europe (NATO).</li><li>Coordinate sanction regimes to maximize economic pressure while providing off-ramps and humanitarian exemptions.</li></ul></div></div>`,
+                    financial: `<h3 class="text-lg font-bold text-white mb-4">Blended Outlook: Market & Sector Intelligence</h3><div class="grid grid-cols-1 md:grid-cols-2 gap-6"><div><h4 class="font-semibold text-white mb-2">Sectoral Risk & Opportunity</h4><ul class="list-disc list-inside space-y-2 text-gray-300 text-sm"><li><span class="font-bold text-yellow-400">MONITOR:</span> Semiconductor supply chains for signs of stockpiling or politically motivated disruptions.</li><li><span class="font-bold text-yellow-400">MONITOR:</span> Energy markets remain sensitive to any escalation, particularly in the Middle East or Caribbean.</li><li><span class="font-bold text-green-400">OPPORTUNITY:</span> Continued investment in supply chain diversification and domestic production (e.g., CHIPS Act).</li></ul></div><div><h4 class="font-semibold text-white mb-2">Commodity & Currency Forecast</h4><ul class="list-disc list-inside space-y-2 text-gray-300 text-sm"><li>Slow, steady growth in non-dollar denominated trade, but the USD remains the dominant reserve currency.</li><li>Commodity prices (oil, minerals, grain) remain volatile and highly sensitive to geopolitical headlines.</li><li>Increased compliance costs for businesses navigating bifurcating tech and financial ecosystems.</li></ul></div></div>`,
+                    cyber: `<h3 class="text-lg font-bold text-white mb-4">Blended Outlook: Information & Cyber Domain</h3><p class="text-sm mb-4 text-gray-300">A state of persistent, low-level cyber conflict exists globally. Adversaries focus on espionage, intellectual property theft, and sowing social division through disinformation.</p><div class="grid grid-cols-1 md:grid-cols-2 gap-6"><div><h4 class="font-semibold text-white mb-2">Key Threats</h4><ul class="list-disc list-inside space-y-2 text-gray-300 text-sm"><li>Russian-based ransomware attacks on Western infrastructure (hospitals, pipelines).</li><li>Chinese state-sponsored espionage targeting defense and tech sectors.</li><li>Coordinated disinformation campaigns on social media to influence elections and erode trust in institutions.</li></ul></div><div><h4 class="font-semibold text-white mb-2">Defensive Posture</h4><ul class="list-disc list-inside space-y-2 text-gray-300 text-sm"><li>Focus on public-private partnerships to share threat intelligence.</li><li>"Defend Forward" operations by U.S. Cyber Command to disrupt threats at their source.</li><li>Increased investment in media literacy and pre-bunking of known disinformation narratives.</li></ul></div></div>`
+                },
+                s1: { 
+                    military: `<h3 class="text-lg font-bold text-white mb-4">Playbook for: S1 - Managed Tensions</h3><p class="text-sm mb-4">Focus on maintaining deterrence and readiness without provoking escalation. Military posture should be firm but not aggressive.</p><h4 class="font-semibold text-white mb-2">Priorities:</h4><ul class="list-disc list-inside text-sm text-gray-300"><li>Increase intelligence, surveillance, and reconnaissance (ISR) at all flashpoints.</li><li>Enhance joint exercises with allies (Quad, NATO) to signal cohesion.</li><li>Pre-position humanitarian and disaster relief assets in the Caribbean to counter non-traditional threats.</li></ul>`,
+                    political: `<h3 class="text-lg font-bold text-white mb-4">Playbook for: S1 - Managed Tensions</h3><p class="text-sm mb-4">Capitalize on the lack of bloc cohesion. Drive wedges between actors.</p><h4 class="font-semibold text-white mb-2">Priorities:</h4><ul class="list-disc list-inside text-sm text-gray-300"><li>Launch a major diplomatic and trade initiative with India to pull it closer to the West.</li><li>Use climate and global health diplomacy as neutral ground for engagement with China.</li><li>Maintain harsh sanctions on Russia/DPRK while messaging to China/India that this is not aimed at them.</li></ul>`,
+                    financial: `<h3 class="text-lg font-bold text-white mb-4">Playbook for: S1 - Managed Tensions</h3><p class="text-sm mb-4">Market conditions are stable but nervous. Focus on long-term resilience.</p><h4 class="font-semibold text-white mb-2">Priorities:</h4><ul class="list-disc list-inside text-sm text-gray-300"><li>Hedge against headline-driven volatility in energy and tech sectors.</li><li>Invest in "friend-shoring" supply chains and critical mineral processing in allied nations.</li><li>Monitor non-dollar payment systems for adoption rates, but expect no immediate threat to USD dominance.</li></ul>`,
+                    cyber: `<h3 class="text-lg font-bold text-white mb-4">Playbook for: S1 - Managed Tensions</h3><p class="text-sm mb-4 text-gray-300">Cyber espionage remains the primary threat. Disinformation focuses on specific policy debates (e.g., trade, sanctions) rather than broad societal collapse.</p><ul class="list-disc list-inside text-sm text-gray-300"><li><b class="text-sky-300">Action:</b> Bolster network defenses for critical government and corporate systems.</li><li><b class="text-sky-300">Action:</b> Engage in targeted counter-messaging to debunk specific false narratives.</li></ul>`
+                },
+                s2: { 
+                    military: `<h3 class="text-lg font-bold text-white mb-4">Playbook for: S2 - Cohesive Bloc</h3><p class="text-sm mb-4">The threat landscape has fundamentally shifted. Assume coordinated action from adversaries.</p><h4 class="font-semibold text-white mb-2">Priorities:</h4><ul class="list-disc list-inside text-sm text-gray-300"><li>Increase force posture at all major flashpoints (Taiwan, Ukraine, Korea).</li><li>Accelerate weapons deliveries to Taiwan and Ukraine.</li><li>Treat the C-I-R-NK bloc as a single entity for war planning; anticipate multi-domain, coordinated attacks.</li></ul>`,
+                    political: `<h3 class="text-lg font-bold text-white mb-4">Playbook for: S2 - Cohesive Bloc</h3><p class="text-sm mb-4">The world is now bifurcated. Focus on solidifying the Western alliance.</p><h4 class="font-semibold text-white mb-2">Priorities:</h4><ul class="list-disc list-inside text-sm text-gray-300"><li>Abandon efforts to split India; focus on containing the entire bloc.</li><li>Launch a major diplomatic initiative to rally the "Global South" and offer alternatives to Chinese investment.</li><li>Prepare for gridlock at the U.N. and create parallel institutions with allies for key issues.</li></ul>`,
+                    financial: `<h3 class="text-lg font-bold text-white mb-4">Playbook for: S2 - Cohesive Bloc</h3><p class="text-sm mb-4">A new Cold War has begun. De-risk from adversarial economies.</p><h4 class="font-semibold text-white mb-2">Priorities:</h4><ul class="list-disc list-inside text-sm text-gray-300"><li>Mandate and accelerate supply chain decoupling from China in critical sectors.</li><li>Prepare for widespread secondary sanctions on any entity trading with the bloc in sensitive goods.</li><li>Expect significant, sustained market volatility as global trade reorients along political lines.</li></ul>`,
+                    cyber: `<h3 class="text-lg font-bold text-white mb-4">Playbook for: S2 - Cohesive Bloc</h3><p class="text-sm mb-4 text-gray-300">The "Great Bifurcation" extends to cyberspace. Expect coordinated cyber attacks and the emergence of separate, non-interoperable technology stacks.</p><ul class="list-disc list-inside text-sm text-gray-300"><li><b class="text-amber-300">Action:</b> Secure critical supply chains for hardware and software against tampering.</li><li><b class="text-amber-300">Action:</b> Prepare for large-scale disinformation campaigns aimed at allied populations to break alliance cohesion.</li></ul>`
+                },
+                s3: { 
+                    military: `<h3 class="text-lg font-bold text-white mb-4">Playbook for: S3 - Caribbean Crisis</h3><p class="text-sm mb-4">Immediate crisis response required in the Western Hemisphere. Manage escalation and deter opportunism elsewhere.</p><h4 class="font-semibold text-white mb-2">Priorities:</h4><ul class="list-disc list-inside text-sm text-gray-300"><li>Deploy a significant naval and air presence (SOUTHCOM) to contain the conflict and secure sea lanes.</li><li>Place INDOPACOM and EUCOM on high alert to deter opportunistic moves by China or Russia.</li><li>Provide immediate security assistance and intelligence sharing to CARICOM allies.</li></ul>`,
+                    political: `<h3 class="text-lg font-bold text-white mb-4">Playbook for: S3 - Caribbean Crisis</h3><p class="text-sm mb-4">Isolate the conflict diplomatically and prevent a wider war.</p><h4 class="font-semibold text-white mb-2">Priorities:</h4><ul class="list-disc list-inside text-sm text-gray-300"><li>Invoke the Monroe Doctrine and regional security pacts (Rio Treaty) to legitimize actions.</li><li>Work through Brazil and other regional powers to mediate and de-escalate.</li><li>Deliver firm, private warnings to China and Russia against any military intervention in the region.</li></ul>`,
+                    financial: `<h3 class="text-lg font-bold text-white mb-4">Playbook for: S3 - Caribbean Crisis</h3><p class="text-sm mb-4">Expect a major energy shock and regional market panic.</p><h4 class="font-semibold text-white mb-2">Priorities:</h4><ul class="list-disc list-inside text-sm text-gray-300"><li>Coordinate with allies for a strategic petroleum reserve release to stabilize oil prices.</li><li>Impose immediate, crushing sanctions on the aggressor state (e.g., Venezuela).</li><li>Prepare for significant capital flight from Latin America; expect a surge into U.S. Treasury bonds as a safe haven.</li></ul>`,
+                    cyber: `<h3 class="text-lg font-bold text-white mb-4">Playbook for: S3 - Caribbean Crisis</h3><p class="text-sm mb-4 text-gray-300">The primary cyber threat is regional and tactical. Adversaries will use cyberattacks and disinformation to support kinetic operations and shape the narrative.</p><ul class="list-disc list-inside text-sm text-gray-300"><li><b class="text-red-400">Action:</b> Harden cyber defenses of U.S. SOUTHCOM and regional allies.</li><li><b class="text-red-400">Action:</b> Proactively release intelligence to pre-bunk false flag justifications for conflict.</li></ul>`
+                },
+                s4: { 
+                    military: `<h3 class="text-lg font-bold text-white mb-4">Playbook for: S4 - Dual-Front Crisis</h3><div class="grid grid-cols-1 md:grid-cols-3 gap-6"><div class="bg-gray-900 p-4 rounded-lg"><h4 class="font-semibold">Taiwan Strait</h4><div id="threat-taiwan" class="threat-level text-lg font-bold my-2 p-2 rounded text-center">SEVERE</div><p class="text-xs text-gray-300">China uses the Caribbean crisis as a window of opportunity, initiating a blockade or major military exercise. U.S. forces are split, severely testing INDOPACOM's ability to respond.</p></div><div class="bg-gray-900 p-4 rounded-lg"><h4 class="font-semibold">Ukraine</h4><div id="threat-ukraine" class="threat-level text-lg font-bold my-2 p-2 rounded text-center">SEVERE</div><p class="text-xs text-gray-300">Russia launches a major offensive, gambling that the U.S. cannot adequately resupply Ukraine while managing two other crises. Risk of tactical nuclear use is at its highest point.</p></div><div class="bg-gray-900 p-4 rounded-lg"><h4 class="font-semibold">Korean Peninsula</h4><div id="threat-korea" class="threat-level text-lg font-bold my-2 p-2 rounded text-center">CRITICAL</div><p class="text-xs text-gray-300">North Korea initiates a major provocation, such as a border incursion or naval skirmish, forcing the U.S. and South Korea into a direct military standoff.</p></div></div>`, 
+                    political: `<h3 class="text-lg font-bold text-white mb-4">Playbook for: S4 - Dual-Front Crisis</h3><p class="text-sm text-gray-300">Total focus on war termination on acceptable terms. Traditional diplomacy is secondary. Establish secure back-channels with all adversaries to manage escalation and communicate red lines. Rally the U.N. General Assembly to condemn aggression. Prepare for continuity of government.</p>`, 
+                    financial: `<h3 class="text-lg font-bold text-white mb-4">Playbook for: S4 - Dual-Front Crisis</h3><p class="text-sm text-gray-300">Global markets will collapse. Capital controls and wartime economic measures are required. Anticipate emergency stock market shutdowns. Work with the Federal Reserve to ensure liquidity. Prepare for nationalization of critical industries.</p>`,
+                    cyber: `<h3 class="text-lg font-bold text-white mb-4">Playbook for: S4 - Dual-Front Crisis</h3><p class="text-sm mb-4 text-gray-300">"All-out" cyber warfare. Expect widespread, destructive attacks on critical infrastructure (power grids, financial systems, communications) in all theaters.</p><ul class="list-disc list-inside text-sm text-gray-300"><li><b class="text-purple-400">Action:</b> Activate all national cyber defense assets. Prepare for continuity of operations in a degraded cyber environment.</li><li><b class="text-purple-400">Action:</b> Disinformation will be rampant and aimed at causing mass panic. Prioritize clear, consistent public messaging from verified sources.</li></ul>`
+                 },
+                s5: { 
+                    military: `<h3 class="text-lg font-bold text-white mb-4">Playbook for: S5 - Unexpected Detente</h3><p class="text-sm mb-4 text-gray-300">Military posture shifts from deterrence to verification and confidence-building measures. Risk of accidental escalation plummets.</p><ul class="list-disc list-inside text-sm text-gray-300"><li>Establish military-to-military hotlines and deconfliction channels.</li><li>Scale back provocative exercises in sensitive areas like the Taiwan Strait.</li><li>Focus on joint operations for shared interests like counter-piracy or disaster relief.</li></ul>`,
+                    political: `<h3 class="text-lg font-bold text-white mb-4">Playbook for: S5 - Unexpected Detente</h3><p class="text-sm mb-4 text-gray-300">A new era of great power cooperation begins. Focus shifts from containment to managing global challenges collaboratively.</p><ul class="list-disc list-inside text-sm text-gray-300"><li>Launch high-level summits on climate change, pandemic preparedness, and AI safety.</li><li>Begin phased rollback of sanctions in exchange for verifiable concessions.</li><li>Revitalize international institutions like the UN and WTO to address global issues.</li></ul>`,
+                    financial: `<h3 class="text-lg font-bold text-white mb-4">Playbook for: S5 - Unexpected Detente</h3><p class="text-sm mb-4 text-gray-300">Global markets rally on reduced geopolitical risk. Capital flows freely and supply chains begin to reintegrate.</p><ul class="list-disc list-inside text-sm text-gray-300"><li>Remove tariffs and trade barriers to boost global growth.</li><li>Promote cross-border investment in green technology and infrastructure.</li><li>Expect a surge in emerging market performance as global risk premium falls.</li></ul>`,
+                    cyber: `<h3 class="text-lg font-bold text-white mb-4">Playbook for: S5 - Unexpected Detente</h3><p class="text-sm mb-4 text-gray-300">State-sponsored cyber espionage decreases as nations establish norms of behavior in cyberspace. The primary threat shifts to non-state criminal actors.</p><ul class="list-disc list-inside text-sm text-gray-300"><li><b class="text-green-400">Action:</b> Form joint cyber-task forces to combat global ransomware and cybercrime syndicates.</li><li><b class="text-green-400">Action:</b> Establish international treaties on the non-use of cyber weapons against critical civilian infrastructure.</li></ul>`
+                },
+                s6: { 
+                    military: `<h3 class="text-lg font-bold text-white mb-4">Playbook for: S6 - Grey Zone Conflict</h3><p class="text-sm mb-4 text-gray-300">Conventional deterrence is less effective. Focus must shift to attribution, resilience, and asymmetric responses.</p><ul class="list-disc list-inside text-sm text-gray-300"><li>Bolster Special Operations and cyber forces to counter proxy warfare and disinformation.</li><li>Invest heavily in domestic infrastructure resilience (grid, comms).</li><li>Develop clear policies for responding to major cyber-attacks that do not trip conventional red lines.</li></ul>`,
+                    political: `<h3 class="text-lg font-bold text-white mb-4">Playbook for: S6 - Grey Zone Conflict</h3><p class="text-sm mb-4 text-gray-300">The primary battle is for influence and narrative control. Plausible deniability makes traditional diplomacy difficult.</p><ul class="list-disc list-inside text-sm text-gray-300"><li>Create rapid-response units to "pre-bunk" and debunk disinformation campaigns.</li><li>Use intelligence declassification to expose covert actions and impose reputational costs.</li><li>Strengthen alliances focused on information sharing and societal resilience.</li></ul>`,
+                    financial: `<h3 class="text-lg font-bold text-white mb-4">Playbook for: S6 - Grey Zone Conflict</h3><p class="text-sm mb-4 text-gray-300">Markets are plagued by high uncertainty and volatility. The constant threat of disruption erodes investor confidence.</p><ul class="list-disc list-inside text-sm text-gray-300"><li>Supply chains become shorter and more regionalized as a defense against disruption.</li><li>"Political risk" becomes a primary driver of investment decisions, leading to capital flight from unstable regions.</li><li>Compliance and cybersecurity costs for corporations skyrocket.</li></ul>`,
+                    cyber: `<h3 class="text-lg font-bold text-white mb-4">Playbook for: S6 - Grey Zone Conflict</h3><p class="text-sm mb-4 text-gray-300">The world is in a state of perpetual, low-level cyberwar. Attacks are constant, sophisticated, and designed to fall just below the threshold of major retaliation.</p><ul class="list-disc list-inside text-sm text-gray-300"><li><b class="text-slate-400">Action:</b> Assume a "zero trust" security posture for all critical networks.</li><li><b class="text-slate-400">Action:</b> Disinformation will be micro-targeted to exacerbate social divisions. Focus on building societal resilience and trust in institutions.</li></ul>`
+                 }
+            };
+             const wildcardEvents = [
+                 { title: "AI Arms Race Breakthrough (U.S.)", description: "A major U.S. defense contractor announces a breakthrough in autonomous drone swarm technology, shifting the military balance.", modifiers: { s1: -5, s2: 10, s3: -5, s4: 5, s5: -5, s6: 5 } },
+                 { title: "Major Natural Disaster in Southeast Asia", description: "A super typhoon causes catastrophic damage in the Philippines and southern China, forcing a temporary de-escalation as resources shift to humanitarian aid.", modifiers: { s1: 15, s2: -10, s3: -5, s4: -10, s5: 10, s6: -5 } },
+                 { title: "G7 Financial Scandal", description: "A massive corruption scandal implicates leaders in several G7 nations, weakening alliance cohesion and creating a crisis of confidence in Western institutions.", modifiers: { s1: 0, s2: 10, s3: 5, s4: 5, s5: -10, s6: 10 } },
+                 { title: "Indian Ocean Piracy Surge", description: "A new wave of sophisticated piracy disrupts shipping lanes in the Indian Ocean, forcing India to choose between cooperating with Western navies or the Chinese PLAN.", modifiers: { s1: -10, s2: 5, s3: 0, s4: 0, s5: -5, s6: 5 } },
+                 { title: "OPEC+ Production Cut Surprise", description: "Led by Russia, OPEC+ announces a drastic and unexpected oil production cut, causing a global energy price spike and straining relations with consumer nations like India and the U.S.", modifiers: { s1: -10, s2: 5, s3: 10, s4: 5, s5: -5, s6: 5 } }
+            ];
+            
+            const kpiInfo = {
+                'stability': { title: 'Global Stability Index', description: 'A composite measure of the risk of major interstate conflict. It starts at 100 (stable) and decreases based on the probability of high-impact crisis scenarios (S3 & S4) and bloc formation (S2).' },
+                'us_cohesion': { title: 'U.S. Alliance Cohesion', description: 'Measures the political unity and interoperability of key U.S.-led alliances like NATO and the Quad. High-stress scenarios (S4) and confrontational U.S. strategies can lower this score.' },
+                'bloc_cohesion': { title: 'C-I-R-NK Bloc Cohesion', description: 'Measures the political, economic, and military alignment of the opposing bloc. A higher score means greater unity. This score increases with bloc-forming scenarios (S2) and aggressive U.S. strategies.' },
+                'econ_outlook': { title: 'Global Economic Outlook', description: 'Represents overall market health and trade security. The score is derived from the weighted-average risk of market volatility, trade disruption, and supply chain strain from all scenarios.' },
+                'approval': { title: 'Presidential Approval (U.S.)', description: 'A notional measure of the U.S. President\'s domestic political standing. A major crisis can cause a rally effect or a collapse in support, constraining strategic options.' },
+                'support': { title: 'Legislative Support (U.S.)', description: 'Represents the U.S. Congress\'s willingness to fund and authorize foreign policy and military actions. A protracted or multi-front crisis (S4) can erode this support over time.' },
+                'fatigue': { title: 'Public War Fatigue (U.S.)', description: 'Measures the American public\'s tolerance for sustained overseas military commitments. This value increases significantly in crisis scenarios (S3 & S4), limiting long-term options.' },
+                'social_cohesion': { title: 'Social Cohesion (U.S.)', description: 'Measures domestic political and social unity. A low score indicates high polarization, making the nation more susceptible to disinformation (S6) and reducing national will during a crisis.' },
+                'fiscal_headroom': { title: 'Fiscal Headroom (U.S.)', description: 'Represents the capacity of the U.S. government to fund major new initiatives (e.g., a war effort) without causing a domestic financial crisis. High-cost strategies and scenarios will reduce this score.' }
+            };
+            const resourceInfo = {
+                'oil': { title: 'Strategic Oil Reserves', description: 'Represents the combined petroleum reserves available to each bloc. A crisis in the Caribbean (S3/S4) would severely impact U.S. supply, while the opposing bloc is generally more resilient due to Russian and Iranian production.' },
+                'ammo': { title: 'Ammunition Stockpiles', description: 'A measure of each bloc\'s inventory of critical munitions (e.g., artillery shells, precision missiles). A dual-front crisis (S4) would rapidly deplete U.S. stockpiles, which are already strained by the war in Ukraine.' },
+                'chips': { title: 'Semiconductor Supply', description: 'Tracks access to high-end microchips, which are essential for all modern military and economic systems. A cohesive bloc scenario (S2) or a crisis in Taiwan (S4) would severely disrupt the U.S. supply chain, as most advanced chips are produced in Taiwan.' },
+                'rare_earths': { title: 'Rare Earth Elements', description: 'Access to minerals critical for defense and green tech. China currently dominates this supply chain, making it a key vulnerability for the West in cohesive bloc (S2) or grey zone (S6) scenarios.'},
+                'food': { title: 'Food & Fertilizer', description: 'Represents stability of and access to global food supplies. A major conflict (S3/S4) or Grey Zone disruptions (S6) could trigger a global food crisis, especially impacting developing nations.'}
+            };
+
+            const sectionInfo = {
+                'part1': { title: 'About Part 1: Scenario Assessment', description: "This section forms the foundation of the wargame. Here, you can set your own independent likelihood scores for six potential global scenarios, ranging from a tense but manageable status quo to a full-blown dual-front crisis. These baseline scores are the starting point before strategic decisions are factored in." },
+                'part2': { title: 'About Part 2: Strategy & Impact', description: "This is the core interactive part of the dashboard. In the 'INPUT' section, you can simulate how different strategic postures adopted by major global powers would alter the scenario likelihoods from Part 1. The 'OUTPUT' section then visualizes the cascading global impacts of these choices in real-time." },
+                'part2_input': { title: 'About Actor Inputs', description: "Select a strategic posture for each of the key actors. Each choice—from 'Diplomatic Engagement' to 'Aggressive Containment'—applies a set of modifiers to the scenario probabilities, reflecting how that actor's decisions would push the world towards or away from certain outcomes." },
+                'part2_output': { title: 'About Global Impacts', description: "This section visualizes the consequences of your strategic inputs. It displays a weighted-average risk across key global sectors based on the current scenario probabilities. After running a simulation, it shows the direct impacts for that single, most likely outcome, providing a clear picture of that specific future." },
+                'part3': { title: 'About Part 3: Deep Dive', description: "This section provides deeper qualitative context. It offers detailed profiles of key actors, analysis of pivotal regions, and a timeline of leading indicators to watch. This information helps inform the strategic choices you make in Part 2 and understand the underlying dynamics of the simulation." },
+                'part5': { title: 'About Part 5: Information Domain', description: "This module visualizes the non-kinetic battlefield. It models the flow and intensity of disinformation and major cyber attacks between global power blocs. The metrics track the overall volume of hostile activity and the volatility of the public narrative, key components of Grey Zone conflict (S6)." }
+            };
+
+            const DOM = {
+                sliders: { s1: document.getElementById('s1_slider'), s2: document.getElementById('s2_slider'), s3: document.getElementById('s3_slider'), s4: document.getElementById('s4_slider'), s5: document.getElementById('s5_slider'), s6: document.getElementById('s6_slider') },
+                displays: { s1: document.getElementById('s1_prob_display'), s2: document.getElementById('s2_prob_display'), s3: document.getElementById('s3_prob_display'), s4: document.getElementById('s4_prob_display'), s5: document.getElementById('s5_prob_display'), s6: document.getElementById('s6_prob_display') },
+                scenarioCards: {s1: document.getElementById('s1_card'), s2: document.getElementById('s2_card'), s3: document.getElementById('s3_card'), s4: document.getElementById('s4_card'), s5: document.getElementById('s5_card'), s6: document.getElementById('s6_card') },
+                resetButton: document.getElementById('reset_button'),
+                runSimButton: document.getElementById('run_sim_button'),
+                simActiveBanner: document.getElementById('sim-active-banner'),
+                impactDescription: document.getElementById('impact-description'),
+                tooltip: d3.select("#tooltip"),
+                vizMeterBtn: document.getElementById('viz-btn-meter'),
+                vizRadarBtn: document.getElementById('viz-btn-radar'),
+                radarMacroBtn: document.getElementById('radar-btn-macro'),
+                radarStrategicBtn: document.getElementById('radar-btn-strategic'),
+                meterContainer: document.getElementById('meter-container'),
+                radarContainer: document.getElementById('radar-container'),
+                actorStrategyTabs: document.getElementById('actor-strategy-tabs'),
+                actorStrategyContent: document.getElementById('actor-strategy-content'),
+                insightTabs: document.querySelectorAll('.insight-tab'),
+                insightContents: { military: document.getElementById('insight-content-military'), political: document.getElementById('insight-content-political'), financial: document.getElementById('insight-content-financial'), cyber: document.getElementById('insight-content-cyber') },
+                mainTabs: document.querySelectorAll('.tab'),
+                mainContents: { regional: document.getElementById('content-regional'), actors: document.getElementById('content-actors'), timeline: document.getElementById('content-timeline') },
+                regionalTabs: document.querySelectorAll('.regional-tab'),
+                regionalContents: { africa: document.getElementById('reg-content-africa'), latam: document.getElementById('reg-content-latam'), caribbean: document.getElementById('reg-content-caribbean') },
+                svgContainer: d3.select("#simulation_chart"),
+                scenarioControls: document.getElementById('scenario-controls'),
+                strategyModal: document.getElementById('strategy-modal'),
+                modalTitle: document.getElementById('modal-title'),
+                modalContent: document.getElementById('modal-content'),
+                modalCloseBtn: document.getElementById('modal-close-btn'),
+                hotspotModal: document.getElementById('hotspot-modal'),
+                hotspotModalTitle: document.getElementById('hotspot-modal-title'),
+                hotspotModalContent: document.getElementById('hotspot-modal-content'),
+                hotspotModalCloseBtn: document.getElementById('hotspot-modal-close-btn'),
+                kpiModal: document.getElementById('kpi-modal'),
+                kpiModalTitle: document.getElementById('kpi-modal-title'),
+                kpiModalContent: document.getElementById('kpi-modal-content'),
+                kpiModalText: document.getElementById('kpi-modal-text'),
+                kpiModalChart: document.getElementById('kpi-modal-chart'),
+                kpiModalCloseBtn: document.getElementById('kpi-modal-close-btn'),
+                hotspotMapContainer: document.getElementById('hotspot-map-container'),
+                hotspotMap: d3.select("#hotspot-map"),
+                hotspotTooltip: d3.select("#hotspot-tooltip"),
+                kpiContainer: document.getElementById('kpi-container'),
+                resourceMonitorContainer: document.getElementById('resource-monitor-container'),
+                wildcardButton: document.getElementById('wildcard_button'),
+                wildcardModal: document.getElementById('wildcard-modal'),
+                wildcardModalTitle: document.getElementById('wildcard-modal-title'),
+                wildcardModalContent: document.getElementById('wildcard-modal-content'),
+                wildcardModalCloseBtn: document.getElementById('wildcard-modal-close-btn'),
+                wildcardActiveBanner: document.getElementById('wildcard-active-banner'),
+                infoModal: document.getElementById('info-modal'),
+                infoModalTitle: document.getElementById('info-modal-title'),
+                infoModalContent: document.getElementById('info-modal-content'),
+                infoModalCloseBtn: document.getElementById('info-modal-close-btn'),
+                infoWarfareViz: d3.select('#info-warfare-viz'),
+                infoWarfareMetrics: document.getElementById('info-warfare-metrics'),
+                // NEW: Insight Bubble elements
+                infoWarfareInsightBtn: document.getElementById('info-warfare-insight-btn'),
+                infoWarfareInsightBubble: document.getElementById('info-warfare-insight-bubble'),
+                infoWarfareInsightTitle: document.getElementById('info-warfare-insight-title'),
+                infoWarfareInsightContent: document.getElementById('info-warfare-insight-content'),
+            };
+
+            const margin = { top: 20, right: 30, bottom: 40, left: 40 };
+            let width, height, svg, x, y;
+            let radarChart;
+            let currentRadarView = 'macro';
+            const meterUpdaters = {};
+            let isSimActive = false;
+            let simWinner = null;
+            let worldAtlasData, projection, pathGenerator, mapGroup;
+            let currentImpacts = {};
+            let kpiValues = {};
+            
+            // CHARTING
+            function initializeChart() {
+                const containerRect = DOM.svgContainer.node().getBoundingClientRect();
+                width = containerRect.width - margin.left - margin.right;
+                height = containerRect.height - margin.top - margin.bottom;
+                DOM.svgContainer.selectAll("*").remove();
+                svg = DOM.svgContainer.append("svg").attr("width", width + margin.left + margin.right).attr("height", height + margin.top + margin.bottom).append("g").attr("transform", `translate(${margin.left},${margin.top})`);
+                x = d3.scaleBand().range([0, width]).padding(0.3);
+                y = d3.scaleLinear().range([height, 0]);
+                svg.append("g").attr("class", "x-axis").attr("transform", `translate(0,${height})`);
+                svg.append("g").attr("class", "y-axis");
+            }
+
+            function updateChart() {
+                const data = [ 
+                    { name: 'S1', value: probabilities.s1, color: '#38bdf8' }, 
+                    { name: 'S2', value: probabilities.s2, color: '#f59e0b' }, 
+                    { name: 'S3', value: probabilities.s3, color: '#f87171' }, 
+                    { name: 'S4', value: probabilities.s4, color: '#c084fc' },
+                    { name: 'S5', value: probabilities.s5, color: '#2dd4bf' },
+                    { name: 'S6', value: probabilities.s6, color: '#9ca3af' }
+                ];
+                x.domain(data.map(d => d.name)); y.domain([0, 100]);
+                svg.select(".x-axis").call(d3.axisBottom(x)).selectAll("text").style("fill", "#e5e7eb");
+                svg.select(".y-axis").transition().duration(300).call(d3.axisLeft(y).ticks(5).tickFormat(d => d + "%")).selectAll("text").style("fill", "#e5e7eb");
+                const bars = svg.selectAll(".bar").data(data, d => d.name);
+                bars.enter().append("rect").attr("class", "bar").attr("x", d => x(d.name)).attr("width", x.bandwidth()).attr("y", d => y(0)).attr("height", 0).attr("fill", d => d.color).attr("rx", 4)
+                    .on("mouseover", (event, d) => {
+                        DOM.tooltip.transition().duration(200).style("opacity", .95); 
+                        DOM.tooltip.html(`<strong class="text-base">${d.name}: ${d.value.toFixed(1)}%</strong>`)
+                           .style("left", (event.pageX + 15) + "px").style("top", (event.pageY - 28) + "px");
+                    }).on("mouseout", () => DOM.tooltip.transition().duration(500).style("opacity", 0))
+                    .merge(bars).transition().duration(500).attr("x", d => x(d.name)).attr("y", d => y(d.value)).attr("height", d => height - y(d.value)).attr("fill", d => d.color);
+                bars.exit().remove();
+            }
+            
+            // RISK METERS
+            function createRiskMeter(containerId, gradientId) {
+                const container = d3.select(`#${containerId}`);
+                const width = 100, height = 192; const barWidth = 16; const baselineWidth=8;
+                const margin = {top: 25, right: 0, bottom: 0, left: 10};
+                const svg = container.attr("viewBox", `0 0 ${width} ${height}`).append("g");
+                const defs = svg.append("defs");
+                const gradient = defs.append("linearGradient").attr("id", gradientId).attr("x1", "0%").attr("y1", "100%").attr("x2", "0%").attr("y2", "0%");
+                gradient.append("stop").attr("offset", "0%").attr("stop-color", "#3b82f6");
+                gradient.append("stop").attr("offset", "50%").attr("stop-color", "#f59e0b");
+                gradient.append("stop").attr("offset", "100%").attr("stop-color", "#ef4444");
+                const yScale = d3.scaleLinear().domain([0, 100]).range([height - margin.top, margin.top]);
+                svg.append("rect").attr("class", "meter-background").attr("x", margin.left + baselineWidth + 4).attr("y", margin.top).attr("width", barWidth).attr("height", height - margin.top * 2).attr("rx", 6);
+                const baselineBar = svg.append("rect").attr("class", "meter-baseline").attr("x", margin.left).attr("width", baselineWidth).attr("rx", 4);
+                const fill = svg.append("rect").attr("class", "meter-fill").attr("x", margin.left + baselineWidth + 4).attr("width", barWidth).attr("rx", 6).attr("y", yScale(0)).attr("height", 0).attr("fill", `url(#${gradientId})`);
+                const textValue = svg.append("text").attr("text-anchor", "middle").attr("x", margin.left + baselineWidth + 4 + barWidth / 2).attr("y", margin.top - 8).style("font-size", "14px").style("fill", "#ffffff").style("font-weight", "600");
+                const textLabel = svg.append("text").attr("text-anchor", "start").attr("x", margin.left + baselineWidth + 4 + barWidth + 8).attr("y", height/2).attr("dy", "0.35em").style("font-size", "12px").style("fill", "#e5e7eb").style("font-weight", "500");
+
+                return (currentValue, baselineValue) => {
+                    fill.transition().duration(500).attr("y", yScale(currentValue)).attr("height", yScale(0) - yScale(currentValue));
+                    baselineBar.attr("y", yScale(baselineValue)).attr("height", yScale(0) - yScale(baselineValue));
+                    textValue.text(`${Math.round(currentValue)}%`);
+                    let label = "Low"; if (currentValue > 80) label = "Critical"; else if (currentValue > 50) label = "High"; else if (currentValue > 25) label = "Moderate";
+                    textLabel.text(label);
+                };
+            }
+            [...impactCategories.macro, ...impactCategories.strategic].forEach(cat => {
+                const div = document.createElement('div');
+                div.innerHTML = `<svg id="meter-${cat.id}" class="w-full h-48"></svg><p class="text-xs sm:text-sm font-medium -mt-4">${cat.name}</p>`;
+                DOM.meterContainer.appendChild(div);
+                meterUpdaters[cat.id] = createRiskMeter(`meter-${cat.id}`, `grad-${cat.id}`);
+            });
+
+            // RADAR CHART
+            function initializeRadarChart(axes) {
+                const numAxes = axes.length;
+                const containerNode = DOM.radarContainer; 
+                const size = Math.min(containerNode.clientWidth, containerNode.clientHeight);
+                const radarSvg = d3.select("#radar-chart").attr("width", size).attr("height", size);
+                radarSvg.selectAll("*").remove();
+                const margin = {top: 50, right: 50, bottom: 50, left: 50};
+                const radius = (Math.min(size, size) / 2) - Math.max(margin.top, margin.right);
+                const g = radarSvg.append("g").attr("transform", `translate(${size/2}, ${size/2})`);
+                const angleSlice = Math.PI * 2 / numAxes;
+                const rScale = d3.scaleLinear().range([0, radius]).domain([0, 100]);
+                for(let i=1; i<=4; i++){ g.append("path").attr("d", d3.lineRadial()([...Array(numAxes + 1).keys()].map(j => [angleSlice * j, rScale(i*25)]))).style("stroke", "#374151").style("fill", "none"); }
+                const axis = g.selectAll(".axis").data(axes).enter().append("g").attr("class", "axis");
+                axis.append("line").attr("x1", 0).attr("y1", 0).attr("x2", (d, i) => rScale(100) * Math.cos(angleSlice * i - Math.PI / 2)).attr("y2", (d, i) => rScale(100) * Math.sin(angleSlice * i - Math.PI / 2)).attr("stroke", "#4b5563");
+                
+                axis.append("text")
+                    .attr("class", "legend")
+                    .style("font-size", "11px")
+                    .attr("text-anchor", "middle")
+                    .attr("dy", "0.35em")
+                    .attr("x", (d, i) => rScale(118) * Math.cos(angleSlice * i - Math.PI / 2))
+                    .attr("y", (d, i) => rScale(118) * Math.sin(angleSlice * i - Math.PI / 2))
+                    .text(d => d.name)
+                    .attr("fill", "#e5e7eb")
+                    .call(wrap, 60);
+
+                const radarLine = d3.lineRadial().radius(d => rScale(d.value)).angle((d, i) => i * angleSlice);
+                
+                const baselineBlob = g.append("path").attr("class", "radar-blob-baseline").style("stroke-width", "1px").style("stroke", "#9ca3af").style("stroke-dasharray", "4 4").style("fill", "none");
+                const currentBlob = g.append("path").attr("class", "radar-blob-current").style("stroke-width", "2px").style("stroke", "#60a5fa").style("fill", "#60a5fa").style("fill-opacity", 0.4);
+
+                radarChart = (currentData, baselineData) => {
+                    const currentPoints = currentData.map(d => ({ value: d.value }));
+                    const baselinePoints = baselineData.map(d => ({ value: d.value }));
+                    currentBlob.datum([...currentPoints, currentPoints[0]]).transition().duration(500).attr("d", radarLine);
+                    baselineBlob.datum([...baselinePoints, baselinePoints[0]]).attr("d", radarLine);
+                };
+            }
+
+            function wrap(text, width) {
+              text.each(function() {
+                var text = d3.select(this),
+                    words = text.text().split(/\s+/).reverse(),
+                    word,
+                    line = [],
+                    lineNumber = 0,
+                    lineHeight = 1.1, // ems
+                    y = text.attr("y"),
+                    dy = parseFloat(text.attr("dy")),
+                    tspan = text.text(null).append("tspan").attr("x", text.attr("x")).attr("y", y).attr("dy", dy + "em");
+                while (word = words.pop()) {
+                  line.push(word);
+                  tspan.text(line.join(" "));
+                  if (tspan.node().getComputedTextLength() > width) {
+                    line.pop();
+                    tspan.text(line.join(" "));
+                    line = [word];
+                    tspan = text.append("tspan").attr("x", text.attr("x")).attr("y", y).attr("dy", ++lineNumber * lineHeight + dy + "em").text(word);
+                  }
+                }
+              });
+            }
+
+            // HOTSPOT MAP
+            function initializeHotspotMap() {
+                if (!worldAtlasData) return;
+                const containerNode = DOM.hotspotMapContainer;
+                const { width, height } = containerNode.getBoundingClientRect();
+                DOM.hotspotMap.selectAll("*").remove();
+
+                projection = d3.geoNaturalEarth1();
+                pathGenerator = d3.geoPath().projection(projection);
+                
+                const countries = topojson.feature(worldAtlasData, worldAtlasData.objects.countries);
+                projection.fitSize([width, height], countries);
+
+                const zoom = d3.zoom()
+                    .scaleExtent([1, 8])
+                    .on("zoom", (event) => {
+                        mapGroup.attr("transform", event.transform);
+                        mapGroup.selectAll(".hotspot-circle")
+                            .attr('stroke-width', 1 / event.transform.k);
+                    });
+                
+                DOM.hotspotMap.call(zoom);
+
+                mapGroup = DOM.hotspotMap.append("g");
+                
+                const graticule = d3.geoGraticule();
+                mapGroup.append('path').datum(graticule).attr('class', 'graticule').attr('d', pathGenerator);
+                mapGroup.append('g').selectAll('path').data(countries.features).enter().append('path').attr('class', 'country').attr('d', pathGenerator);
+                mapGroup.append('g').attr("class", "hotspots");
+                
+                updateHotspots();
+            }
+
+            const radiusScale = d3.scaleSqrt().domain([0, 100]).range([3, 12]);
+            function updateHotspots() {
+                if (!worldAtlasData || !mapGroup) return;
+                const colorScale = d3.scaleSequential(d3.interpolateYlOrRd).domain([20, 100]);
+                
+                hotspotsData.forEach(d => {
+                    let riskScore = d.baseline;
+                    if (isSimActive && simWinner) { riskScore += d.impacts[simWinner]; } 
+                    else { Object.keys(probabilities).forEach(sKey => { riskScore += d.impacts[sKey] * (probabilities[sKey] / 100); }); }
+                    d.currentRisk = Math.max(0, Math.min(100, riskScore));
+                });
+                
+                mapGroup.select(".hotspots").selectAll('g.hotspot')
+                    .data(hotspotsData, d => d.name)
+                    .join(
+                        enter => {
+                            const g = enter.append('g')
+                                .attr('class', 'hotspot')
+                                .attr('transform', d => `translate(${projection(d.coords)})`);
+
+                            g.append('circle')
+                                .attr('class', 'hotspot-circle')
+                                .attr('r', d => radiusScale(d.currentRisk))
+                                .style('animation-duration', d => `${3 - d.currentRisk / 75}s`)
+                                .attr('fill', d => colorScale(d.currentRisk))
+                                .on('mouseover', (event, d) => {
+                                    DOM.hotspotTooltip.transition().duration(200).style("opacity", .95);
+                                    DOM.hotspotTooltip.html(`<strong>${d.name}</strong><br>Risk: ${d.currentRisk.toFixed(0)}`)
+                                        .style("left", (event.pageX + 15) + "px").style("top", (event.pageY - 28) + "px");
+                                })
+                                .on('mouseout', () => DOM.hotspotTooltip.transition().duration(500).style("opacity", 0))
+                                .on('click', (event, d) => {
+                                    const details = hotspotDetails[d.name];
+                                    if (details) {
+                                        DOM.hotspotModalTitle.textContent = details.title;
+                                        DOM.hotspotModalContent.innerHTML = details.content;
+                                        DOM.hotspotModal.classList.remove('hidden');
+                                    }
+                                });
+                            
+                            return g;
+                        },
+                        update => {
+                            update.attr('transform', d => `translate(${projection(d.coords)})`); // for resize
+                            update.select('circle')
+                                .transition().duration(500)
+                                .attr('r', d => radiusScale(d.currentRisk))
+                                .style('animation-duration', d => `${3 - d.currentRisk / 75}s`)
+                                .attr('fill', d => colorScale(d.currentRisk));
+                            return update;
+                        },
+                        exit => exit.remove()
+                    );
+            }
+            
+            // KPI LOGIC
+            function updateKpis() {
+                const baselineProbs = { s1: 35, s2: 20, s3: 10, s4: 10, s5: 5, s6: 20 };
+                const totalBaselineScore = Object.values(baselineProbs).reduce((a, b) => a + b, 0);
+                Object.keys(baselineProbs).forEach(key => baselineProbs[key] = (baselineProbs[key] / totalBaselineScore) * 100);
+
+                let baselineImpacts = {};
+                for (const impactType in scenarioImpacts) {
+                       baselineImpacts[impactType] = Object.keys(baselineProbs).reduce((sum, scenario) => { return sum + (baselineProbs[scenario] / 100) * scenarioImpacts[impactType][scenario]; }, 0);
+                }
+
+                // Calculate Baseline KPI values
+                kpiValues.baseline_stability = 100 - (baselineProbs.s2 * 0.4 + baselineProbs.s3 * 0.8 + baselineProbs.s4 * 1.2 + baselineProbs.s6 * 0.5);
+                kpiValues.baseline_us_cohesion = 70 - (baselineProbs.s2 * 0.5 + baselineProbs.s3 * 0.2 + baselineProbs.s4 * 0.7 + baselineProbs.s6 * 0.3);
+                kpiValues.baseline_bloc_cohesion = 40 + (baselineProbs.s2 * 0.6 + baselineProbs.s4 * 0.2 + baselineProbs.s6 * 0.2);
+                kpiValues.baseline_econ_outlook = 100 - (baselineImpacts.volatility * 0.4 + baselineImpacts.trade * 0.4 + baselineImpacts.supply * 0.2);
+                kpiValues.baseline_social_cohesion = 60 - (baselineProbs.s6 * 0.5 + baselineProbs.s2 * 0.2 + baselineProbs.s4 * 0.3);
+                kpiValues.baseline_fiscal_headroom = 70 - (baselineProbs.s3 * 0.2 + baselineProbs.s4 * 0.5 + baselineProbs.s6 * 0.2);
+
+
+                // Calculate Current KPI values
+                kpiValues.stability = 100 - (probabilities.s2 * 0.4 + probabilities.s3 * 0.8 + probabilities.s4 * 1.2 + probabilities.s6 * 0.5);
+                kpiValues.stability = Math.max(0, Math.min(100, kpiValues.stability));
+
+                let usCohesion = 70 - (probabilities.s2 * 0.5 + probabilities.s3 * 0.2 + probabilities.s4 * 0.7 + probabilities.s6 * 0.3);
+                if (selectedStrategies.us === 'containment') usCohesion -= 15;
+                if (selectedStrategies.us === 'engagement') usCohesion += 10;
+                if (selectedStrategies.eu === 'autonomy') usCohesion -= 10;
+                kpiValues.us_cohesion = Math.max(0, Math.min(100, usCohesion));
+
+                let blocCohesion = 40 + (probabilities.s2 * 0.6 + probabilities.s4 * 0.2 + probabilities.s6 * 0.2);
+                if (selectedStrategies.cn === 'expansion') blocCohesion += 10;
+                if (selectedStrategies.ru === 'pivot') blocCohesion += 10;
+                if (selectedStrategies.us === 'containment') blocCohesion += 15;
+                if (selectedStrategies.us === 'engagement') blocCohesion -= 10;
+                kpiValues.bloc_cohesion = Math.max(0, Math.min(100, blocCohesion));
+                
+                let econOutlook = 100 - (currentImpacts.volatility * 0.4 + currentImpacts.trade * 0.4 + currentImpacts.supply * 0.2);
+                kpiValues.econ_outlook = Math.max(0, Math.min(100, econOutlook));
+                
+                kpiValues.approval = 50 - probabilities.s3 * 0.2 - probabilities.s4 * 0.4 - probabilities.s6 * 0.2 + (selectedStrategies.us === 'engagement' ? 5 : (selectedStrategies.us === 'containment' ? -10 : 0));
+                kpiValues.support = 60 - probabilities.s4 * 0.5 - probabilities.s6 * 0.3 - (selectedStrategies.us === 'containment' ? 15 : 0);
+                kpiValues.fatigue = 20 + probabilities.s3 * 0.3 + probabilities.s4 * 0.6 + probabilities.s6 * 0.4;
+                kpiValues.social_cohesion = 60 - (probabilities.s6 * 0.5 + probabilities.s2 * 0.2 + probabilities.s4 * 0.3) + (selectedStrategies.us === 'engagement' ? 5 : -5);
+                kpiValues.fiscal_headroom = 70 - (probabilities.s3 * 0.2 + probabilities.s4 * 0.5 + probabilities.s6 * 0.2) - (selectedStrategies.us === 'containment' ? 10 : 0);
+
+
+                const kpis = [
+                    { id: 'stability', name: 'Global Stability', value: kpiValues.stability, baseline: kpiValues.baseline_stability },
+                    { id: 'us_cohesion', name: 'U.S. Alliance Cohesion', value: kpiValues.us_cohesion, baseline: kpiValues.baseline_us_cohesion },
+                    { id: 'bloc_cohesion', name: 'Bloc Cohesion', value: kpiValues.bloc_cohesion, baseline: kpiValues.baseline_bloc_cohesion, invertColor: true },
+                    { id: 'econ_outlook', name: 'Economic Outlook', value: kpiValues.econ_outlook, baseline: kpiValues.baseline_econ_outlook },
+                    { id: 'social_cohesion', name: 'U.S. Social Cohesion', value: kpiValues.social_cohesion, baseline: kpiValues.baseline_social_cohesion },
+                    { id: 'fiscal_headroom', name: 'U.S. Fiscal Headroom', value: kpiValues.fiscal_headroom, baseline: kpiValues.baseline_fiscal_headroom },
+                    { id: 'approval', name: 'U.S. Pres. Approval', value: kpiValues.approval, baseline: 50 },
+                    { id: 'support', name: 'U.S. Legis. Support', value: kpiValues.support, baseline: 60 },
+                    { id: 'fatigue', name: 'U.S. War Fatigue', value: kpiValues.fatigue, baseline: 20, invertColor: true }
+                ];
+
+                const getColor = (value, inverted = false) => {
+                    const val = inverted ? 100 - value : value;
+                    if (val > 66) return 'border-green-500';
+                    if (val > 33) return 'border-yellow-500';
+                    return 'border-red-500';
+                };
+                
+                DOM.kpiContainer.innerHTML = kpis.map(kpi => {
+                    const delta = kpi.value - kpi.baseline;
+                    const deltaPrefix = delta >= 0 ? '+' : '';
+                    let deltaColor = 'text-gray-400';
+                    const isGood = kpi.invertColor ? delta < 0 : delta > 0;
+                    const isBad = kpi.invertColor ? delta > 0 : delta < 0;
+                    if (isGood) deltaColor = 'text-green-400';
+                    if (isBad) deltaColor = 'text-red-400';
+
+                    return `
+                    <div class="kpi-card ${getColor(kpi.value, kpi.invertColor)}" data-kpi="${kpi.id}">
+                        <div class="flex justify-between items-start">
+                            <div class="flex-grow">
+                                <h4 class="text-sm font-medium text-gray-300">${kpi.name}</h4>
+                                <p class="text-3xl font-bold text-white mt-1">${Math.round(kpi.value)}<span class="text-lg font-medium text-gray-400">/100</span></p>
+                                <p class="text-xs font-medium ${deltaColor} mt-1">${deltaPrefix}${delta.toFixed(1)} vs Baseline</p>
+                            </div>
+                            <svg class="info-icon w-5 h-5 text-gray-400 hover:text-white flex-shrink-0" data-info-key="${kpi.id}" data-info-type="kpi" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                        </div>
+                    </div>`
+                }).join('');
+            }
+            
+            // KPI MODAL LOGIC
+            function openKpiModal(kpiId) {
+                const modalData = getKpiModalData(kpiId);
+                if (!modalData) return;
+                DOM.kpiModalTitle.textContent = modalData.title;
+                DOM.kpiModalText.innerHTML = modalData.explanation;
+                DOM.kpiModal.classList.remove('hidden');
+                modalData.renderChart(modalData.data);
+            }
+            
+            function getKpiModalData(kpiId) {
+                const stability = kpiValues.stability;
+                const usCohesion = kpiValues.us_cohesion;
+                const blocCohesion = kpiValues.bloc_cohesion;
+                const econOutlook = kpiValues.econ_outlook;
+                
+                const baselineProbs = { s1: 35, s2: 20, s3: 10, s4: 10, s5: 5, s6: 20 };
+                const totalBaselineScore = Object.values(baselineProbs).reduce((a, b) => a + b, 0);
+                Object.keys(baselineProbs).forEach(key => baselineProbs[key] = (baselineProbs[key] / totalBaselineScore) * 100);
+
+                switch(kpiId) {
+                    case 'stability':
+                         let stabilityDesc;
+                        if (stability > 66) stabilityDesc = `The global situation is <b class="text-green-400">relatively stable</b>. The low probability of high-impact crisis scenarios (S3 & S4) is the main contributing factor.`;
+                        else if (stability > 33) stabilityDesc = `The global situation is <b class="text-yellow-400">tense</b>. An elevated risk of a 'Cohesive Bloc' (S2) or a regional crisis is degrading stability from its baseline.`;
+                        else stabilityDesc = `The global situation is <b class="text-red-400">critical</b>. The high probability of a 'Dual-Front Crisis' (S4) or a 'Caribbean Crisis' (S3) poses a severe threat to global stability.`;
+                        return {
+                            title: 'Global Stability Index',
+                            explanation: `<p>This index measures the risk of major interstate conflict. It starts at 100 and decreases based on the likelihood of unstable scenarios. ${stabilityDesc}</p>`,
+                            data: [
+                                { name: 'S2 Impact', current: -(probabilities.s2 * 0.4), baseline: -(baselineProbs.s2 * 0.4) },
+                                { name: 'S3 Impact', current: -(probabilities.s3 * 0.8), baseline: -(baselineProbs.s3 * 0.8) },
+                                { name: 'S4 Impact', current: -(probabilities.s4 * 1.2), baseline: -(baselineProbs.s4 * 1.2) },
+                                { name: 'S6 Impact', current: -(probabilities.s6 * 0.5), baseline: -(baselineProbs.s6 * 0.5) }
+                            ],
+                            renderChart: renderMeterChartModal
+                        };
+                    case 'us_cohesion':
+                        let usCohesionDesc;
+                        if (usCohesion > 66) usCohesionDesc = `U.S. alliances are <b class="text-green-400">strong and unified</b>. This is likely due to a successful U.S. 'Diplomatic Engagement' strategy or a low probability of scenarios that would strain partnerships.`;
+                        else if (usCohesion > 33) usCohesionDesc = `U.S. alliances are <b class="text-yellow-400">under strain</b>. The current scenario probabilities are testing commitments, or a neutral U.S. strategy is failing to actively bolster ties.`;
+                        else usCohesionDesc = `U.S. alliances are <b class="text-red-400">faltering</b>. An aggressive 'Containment' strategy may be alienating partners, or the high risk of a 'Dual-Front Crisis' is causing allies to question U.S. capacity.`;
+                        let usStratImpact = (selectedStrategies.us === 'containment') ? -15 : (selectedStrategies.us === 'engagement') ? 10 : 0;
+                        usStratImpact += (selectedStrategies.eu === 'autonomy') ? -10 : 0;
+                        return {
+                            title: 'U.S. Alliance Cohesion',
+                            explanation: `<p>Measures the unity of key U.S.-led alliances like NATO and the Quad. ${usCohesionDesc}</p>`,
+                            data: [
+                                { name: 'S2 Impact', current: -(probabilities.s2 * 0.5), baseline: -(baselineProbs.s2 * 0.5) },
+                                { name: 'S4 Impact', current: -(probabilities.s4 * 0.7), baseline: -(baselineProbs.s4 * 0.7) },
+                                { name: 'S6 Impact', current: -(probabilities.s6 * 0.3), baseline: -(baselineProbs.s6 * 0.3) },
+                                { name: 'Ally Strategy', current: usStratImpact, baseline: 0 }
+                            ],
+                            renderChart: renderMeterChartModal
+                        };
+                    case 'bloc_cohesion':
+                        let blocCohesionDesc;
+                        if (blocCohesion > 66) blocCohesionDesc = `The opposing bloc is <b class="text-red-400">highly unified</b>. This is likely driven by a high probability of the 'Cohesive Bloc' scenario (S2), aggressive Chinese/Russian strategies, or a U.S. 'Containment' strategy that forces them together.`;
+                        else if (blocCohesion > 33) blocCohesionDesc = `The opposing bloc shows <b class="text-yellow-400">moderate alignment</b>. Their interests are converging, but internal frictions or a successful U.S. 'Diplomatic Engagement' strategy is preventing full cohesion.`;
+                        else blocCohesionDesc = `The opposing bloc is <b class="text-green-400">fractured</b>. National interests are prevailing over bloc unity, likely due to a low probability of S2 and a less confrontational global environment.`;
+                        let blocStratImpact = 0;
+                        if (selectedStrategies.cn === 'expansion') blocStratImpact += 10;
+                        if (selectedStrategies.ru === 'pivot') blocStratImpact += 10;
+                        if (selectedStrategies.us === 'containment') blocStratImpact += 15;
+                        if (selectedStrategies.us === 'engagement') blocStratImpact -= 10;
+                        return {
+                            title: 'C-I-R-NK Bloc Cohesion',
+                            explanation: `<p>Measures the alignment of the opposing bloc. A higher score means greater unity and a more significant challenge. ${blocCohesionDesc}</p>`,
+                            data: [
+                                { name: 'S2 Impact', current: probabilities.s2 * 0.6, baseline: baselineProbs.s2 * 0.6 },
+                                { name: 'S4 Impact', current: probabilities.s4 * 0.2, baseline: baselineProbs.s4 * 0.2 },
+                                { name: 'S6 Impact', current: probabilities.s6 * 0.2, baseline: baselineProbs.s6 * 0.2 },
+                                { name: 'Actor Strategies', current: blocStratImpact, baseline: 0 }
+                            ],
+                            renderChart: renderMeterChartModal
+                        };
+                    case 'econ_outlook':
+                        let econDesc;
+                        if (econOutlook > 66) econDesc = `The global economic outlook is <b class="text-green-400">positive</b>. Low risks of trade and supply chain disruption contribute to market confidence.`;
+                        else if (econOutlook > 33) econDesc = `The global economic outlook is <b class="text-yellow-400">uncertain</b>. Heightened market volatility or supply chain strains are creating significant headwinds.`;
+                        else econDesc = `The global economic outlook is <b class="text-red-400">negative</b>. Severe disruption to trade and supply chains, likely from a high probability of S3 or S4, is expected to cause a significant downturn.`;
+                        
+                        let baselineImpacts = {};
+                        for (const impactType in scenarioImpacts) {
+                             baselineImpacts[impactType] = Object.keys(baselineProbs).reduce((sum, scenario) => { return sum + (baselineProbs[scenario] / 100) * scenarioImpacts[impactType][scenario]; }, 0);
+                        }
+                        
+                        return {
+                            title: 'Global Economic Outlook',
+                            explanation: `<p>Represents overall market health. The score decreases based on the weighted risk of economic disruption. The meters below show the negative impact from key economic drivers. ${econDesc}</p>`,
+                            data: [
+                                { name: 'Volatility Impact', current: -(currentImpacts.volatility * 0.4), baseline: -(baselineImpacts.volatility * 0.4) },
+                                { name: 'Trade Impact', current: -(currentImpacts.trade * 0.4), baseline: -(baselineImpacts.trade * 0.4) },
+                                { name: 'Supply Chain Impact', current: -(currentImpacts.supply * 0.2), baseline: -(baselineImpacts.supply * 0.2) }
+                            ],
+                            renderChart: renderMeterChartModal
+                        };
+                    case 'approval':
+                        let approvalDesc;
+                        if (kpiValues.approval > 60) approvalDesc = `Presidential approval is <b class="text-green-400">strong</b>, providing significant political capital for foreign policy actions.`;
+                        else if (kpiValues.approval > 40) approvalDesc = `Presidential approval is <b class="text-yellow-400">moderate</b>, requiring careful political management of any major commitments.`;
+                        else approvalDesc = `Presidential approval is <b class="text-red-400">low</b>, severely constraining strategic options and increasing vulnerability to domestic criticism.`;
+                        return {
+                            title: 'Presidential Approval (U.S.)',
+                            explanation: `<p>${kpiInfo.approval.description} ${approvalDesc}</p>`,
+                            data: [
+                                { name: 'Baseline', current: 50, baseline: 50 },
+                                { name: 'Crisis Impact (S3/S4)', current: -(probabilities.s3 * 0.2 + probabilities.s4 * 0.4), baseline: -(baselineProbs.s3 * 0.2 + baselineProbs.s4 * 0.4) },
+                                { name: 'Grey Zone Drag (S6)', current: -(probabilities.s6 * 0.2), baseline: -(baselineProbs.s6 * 0.2) },
+                                { name: 'US Strategy', current: (selectedStrategies.us === 'engagement' ? 5 : (selectedStrategies.us === 'containment' ? -10 : 0)), baseline: 0 }
+                            ],
+                            renderChart: renderMeterChartModal
+                        };
+                    case 'support':
+                        let supportDesc;
+                        if (kpiValues.support > 66) supportDesc = `Legislative support for the administration's foreign policy is <b class="text-green-400">robust</b>.`;
+                        else if (kpiValues.support > 33) supportDesc = `Legislative support is <b class="text-yellow-400">contested</b>, requiring compromises.`;
+                        else supportDesc = `Legislative support is <b class="text-red-400">weak</b>, making it difficult to pass funding or authorize action.`;
+                        return {
+                            title: 'Legislative Support (U.S.)',
+                            explanation: `<p>${kpiInfo.support.description} ${supportDesc}</p>`,
+                            data: [
+                                { name: 'Baseline', current: 60, baseline: 60 },
+                                { name: 'S4 Impact', current: -(probabilities.s4 * 0.5), baseline: -(baselineProbs.s4 * 0.5) },
+                                { name: 'S6 Impact', current: -(probabilities.s6 * 0.3), baseline: -(baselineProbs.s6 * 0.3) },
+                                { name: 'US Strategy', current: -(selectedStrategies.us === 'containment' ? 15 : 0), baseline: 0 }
+                            ],
+                            renderChart: renderMeterChartModal
+                        };
+                    case 'fatigue':
+                        let fatigueDesc;
+                        if (kpiValues.fatigue > 66) fatigueDesc = `Public war fatigue is <b class="text-red-400">critically high</b>, indicating very limited public appetite for new or prolonged military engagements.`;
+                        else if (kpiValues.fatigue > 33) fatigueDesc = `Public war fatigue is <b class="text-yellow-400">elevated</b>, suggesting that long-term commitments will face growing opposition.`;
+                        else fatigueDesc = `Public war fatigue is <b class="text-green-400">low</b>, providing the administration with flexibility.`;
+                        return {
+                            title: 'Public War Fatigue (U.S.)',
+                            explanation: `<p>${kpiInfo.fatigue.description} ${fatigueDesc}</p>`,
+                            data: [
+                                { name: 'Baseline', current: 20, baseline: 20 },
+                                { name: 'S3 Impact', current: (probabilities.s3 * 0.3), baseline: (baselineProbs.s3 * 0.3) },
+                                { name: 'S4 Impact', current: (probabilities.s4 * 0.6), baseline: (baselineProbs.s4 * 0.6) },
+                                { name: 'S6 Impact', current: (probabilities.s6 * 0.4), baseline: (baselineProbs.s6 * 0.4) }
+                            ],
+                            renderChart: renderMeterChartModal
+                        };
+                    case 'social_cohesion':
+                        let socialDesc;
+                        if (kpiValues.social_cohesion > 66) socialDesc = `Social cohesion is <b class="text-green-400">strong</b>, enabling unified national responses.`;
+                        else if (kpiValues.social_cohesion > 33) socialDesc = `Social cohesion is <b class="text-yellow-400">strained</b> by political polarization.`;
+                        else socialDesc = `Social cohesion is <b class="text-red-400">dangerously low</b>, risking domestic paralysis.`;
+                        return {
+                            title: 'Social Cohesion (U.S.)',
+                            explanation: `<p>${kpiInfo.social_cohesion.description} ${socialDesc}</p>`,
+                            data: [
+                                { name: 'Baseline', current: 60, baseline: 60 },
+                                { name: 'S2/S4 Impact', current: -(probabilities.s2 * 0.2 + probabilities.s4 * 0.3), baseline: -(baselineProbs.s2 * 0.2 + baselineProbs.s4 * 0.3) },
+                                { name: 'S6 Impact (Disinfo)', current: -(probabilities.s6 * 0.5), baseline: -(baselineProbs.s6 * 0.5) },
+                                { name: 'US Strategy', current: (selectedStrategies.us === 'engagement' ? 5 : -5), baseline: 0 }
+                            ],
+                            renderChart: renderMeterChartModal
+                        };
+                    case 'fiscal_headroom':
+                        let fiscalDesc;
+                        if (kpiValues.fiscal_headroom > 66) fiscalDesc = `Fiscal headroom is <b class="text-green-400">ample</b>, allowing for significant crisis spending.`;
+                        else if (kpiValues.fiscal_headroom > 33) fiscalDesc = `Fiscal headroom is <b class="text-yellow-400">limited</b>, requiring trade-offs.`;
+                        else fiscalDesc = `Fiscal headroom is <b class="text-red-400">severely constrained</b>, risking a debt crisis.`;
+                        return {
+                            title: 'Fiscal Headroom (U.S.)',
+                            explanation: `<p>${kpiInfo.fiscal_headroom.description} ${fiscalDesc}</p>`,
+                            data: [
+                                { name: 'Baseline', current: 70, baseline: 70 },
+                                { name: 'Crisis Impact (S3/S4)', current: -(probabilities.s3 * 0.2 + probabilities.s4 * 0.5), baseline: -(baselineProbs.s3 * 0.2 + baselineProbs.s4 * 0.5) },
+                                { name: 'Grey Zone Drag (S6)', current: -(probabilities.s6 * 0.2), baseline: -(baselineProbs.s6 * 0.2) },
+                                { name: 'US Strategy', current: -(selectedStrategies.us === 'containment' ? 10 : 0), baseline: 0 }
+                            ],
+                            renderChart: renderMeterChartModal
+                        };
+                }
+            }
+
+            function renderMeterChartModal(data) {
+                const container = d3.select("#kpi-modal-chart");
+                container.selectAll("*").remove();
+                if (!container.node()) return; // Exit if container not found
+
+                const { width, height } = container.node().getBoundingClientRect();
+                const margin = { top: 30, right: 40, bottom: 40, left: 120 };
+
+                const svg = container.append("svg").attr("width", width).attr("height", height)
+                    .append("g").attr("transform", `translate(${margin.left},${margin.top})`);
+                
+                const chartWidth = width - margin.left - margin.right;
+                const chartHeight = height - margin.top - margin.bottom;
+
+                const y = d3.scaleBand()
+                    .domain(data.map(d => d.name))
+                    .range([0, chartHeight])
+                    .padding(0.5);
+
+                const allValues = data.flatMap(d => [d.baseline, d.current]);
+                const x = d3.scaleLinear()
+                    .domain(d3.extent(allValues.concat(0)))
+                    .range([0, chartWidth])
+                    .nice();
+
+                // Y-Axis
+                const yAxis = svg.append("g")
+                    .call(d3.axisLeft(y).tickSize(0))
+                    .call(g => g.select(".domain").remove());
+                yAxis.selectAll("text").style("fill", "#e5e7eb").style("font-size", "12px");
+
+                // X-Axis with improved ticking
+                const domainExtent = Math.abs(x.domain()[1] - x.domain()[0]);
+                const numTicks = domainExtent < 20 ? 5 : Math.floor(chartWidth / 70);
+                
+                const xAxis = svg.append("g")
+                    .attr("transform", `translate(0, ${chartHeight})`)
+                    .call(d3.axisBottom(x).ticks(numTicks));
+                xAxis.selectAll("text").style("fill", "#e5e7eb").style("font-size", "11px");
+                xAxis.selectAll("line, .domain").style("stroke", "#4b5563");
+                
+                // Chart Title
+                svg.append("text")
+                    .attr("x", chartWidth / 2)
+                    .attr("y", -10)
+                    .attr("text-anchor", "middle")
+                    .style("font-size", "14px")
+                    .style("fill", "#9ca3af")
+                    .style("font-weight", "500")
+                    .text("Current Value vs. Baseline");
+
+
+                const groups = svg.selectAll(".meter-group")
+                    .data(data)
+                    .join("g")
+                    .attr("class", "meter-group")
+                    .attr("transform", d => `translate(0, ${y(d.name)})`);
+
+                // Baseline line marker
+                groups.append("line")
+                    .attr("x1", d => x(d.baseline))
+                    .attr("x2", d => x(d.baseline))
+                    .attr("y1", 0)
+                    .attr("y2", y.bandwidth())
+                    .attr("stroke", "#9ca3af")
+                    .attr("stroke-width", 2);
+
+                // Current bar with tooltip events
+                groups.append("rect")
+                    .attr("x", d => d.current >= 0 ? x(0) : x(d.current))
+                    .attr("y", y.bandwidth() * 0.2)
+                    .attr("width", 0)
+                    .attr("height", y.bandwidth() * 0.6)
+                    .attr("fill", d => d.current > d.baseline ? (d.name.includes("Cohesion") ? "#ef4444" : "#22c55e") : (d.current < d.baseline ? (d.name.includes("Cohesion") ? "#22c55e" : "#ef4444") : "#60a5fa"))
+                    .attr("opacity", 0.8)
+                    .on("mouseover", (event, d) => {
+                        DOM.tooltip.transition().duration(200).style("opacity", .95);
+                        DOM.tooltip.html(`
+                            <div class="font-semibold">${d.name}</div>
+                            <div><strong>Current:</strong> ${d.current.toFixed(1)}</div>
+                            <div><strong>Baseline:</strong> ${d.baseline.toFixed(1)}</div>
+                        `);
+                    })
+                    .on("mousemove", (event) => {
+                        DOM.tooltip.style("left", (event.pageX + 15) + "px").style("top", (event.pageY - 28) + "px");
+                    })
+                    .on("mouseout", () => {
+                        DOM.tooltip.transition().duration(500).style("opacity", 0);
+                    })
+                    .transition()
+                    .duration(500)
+                    .attr("width", d => Math.abs(x(d.current) - x(0)));
+
+                // Value labels
+                groups.append("text")
+                    .attr("y", y.bandwidth() / 2)
+                    .attr("dy", "0.35em")
+                    .style("font-size", "12px")
+                    .style("pointer-events", "none") // Make text non-interactive for tooltip
+                    .text(d => d.current.toFixed(1))
+                    .each(function(d) {
+                        const textNode = d3.select(this);
+                        const barWidth = Math.abs(x(d.current) - x(0));
+                        const textWidth = this.getBBox().width;
+                        const padding = 5;
+
+                        if (barWidth < textWidth + padding * 2) {
+                            // Label outside the bar
+                            textNode.attr("x", x(d.current) + (d.current >= 0 ? padding : -padding))
+                                .attr("text-anchor", d.current >= 0 ? "start" : "end")
+                                .style("fill", "#ffffff");
+
+                        } else {
+                            // Label inside the bar
+                            textNode.attr("x", x(d.current) - (d.current >= 0 ? -padding : padding))
+                                .attr("text-anchor", d.current >= 0 ? "end" : "start")
+                                .style("fill", "#ffffff") // Changed from #111827
+                                .style("font-weight", "600")
+                                .style("text-shadow", "0 0 2px rgba(0,0,0,0.7)"); // Added for legibility
+                        }
+                    });
+
+
+                svg.append("line")
+                    .attr("x1", x(0))
+                    .attr("x2", x(0))
+                    .attr("y1", 0)
+                    .attr("y2", chartHeight)
+                    .attr("stroke", "#9ca3af")
+                    .attr("stroke-dasharray", "2,2");
+            }
+            
+            // NEW: DOMESTIC & RESOURCE LOGIC
+            function updateResourceMonitor() {
+                const usOil = 100 - probabilities.s3 * 0.5 - probabilities.s4 * 0.3;
+                const usAmmo = 100 - probabilities.s3 * 0.2 - probabilities.s4 * 0.7;
+                const usChips = 100 - probabilities.s2 * 0.6 - probabilities.s4 * 0.4 - probabilities.s6 * 0.1;
+                const usRareEarths = 100 - probabilities.s2 * 0.8 - probabilities.s6 * 0.5;
+                const usFood = 100 - probabilities.s4 * 0.2 - probabilities.s6 * 0.3;
+                
+                const blocOil = 80 + probabilities.s2 * 0.2 - probabilities.s4 * 0.1;
+                const blocAmmo = 70 + probabilities.s2 * 0.1 - probabilities.s4 * 0.2;
+                const blocChips = 40 + probabilities.s2 * 0.3 - probabilities.s6 * 0.1;
+                const blocRareEarths = 90 + probabilities.s2 * 0.1;
+                const blocFood = 60 - probabilities.s4 * 0.3 - probabilities.s6 * 0.2;
+                
+                const resources = [
+                    { id: 'oil', name: 'Strategic Oil Reserves', us: usOil, bloc: blocOil },
+                    { id: 'ammo', name: 'Ammunition Stockpiles', us: usAmmo, bloc: blocAmmo },
+                    { id: 'chips', name: 'Semiconductor Supply', us: usChips, bloc: blocChips },
+                    { id: 'rare_earths', name: 'Rare Earth Elements', us: usRareEarths, bloc: blocRareEarths },
+                    { id: 'food', name: 'Food & Fertilizer', us: usFood, bloc: blocFood },
+                ];
+                
+                const getColor = (value) => {
+                    if (value > 66) return 'bg-green-500';
+                    if (value > 33) return 'bg-yellow-500';
+                    return 'bg-red-500';
+                }
+
+                DOM.resourceMonitorContainer.innerHTML = `
+                    <div class="grid grid-cols-2 gap-4 text-center text-sm font-semibold">
+                        <p>U.S. & Allies</p>
+                        <p>C-I-R-NK Bloc</p>
+                    </div>
+                    ${resources.map(r => `
+                    <div class="text-center">
+                        <div class="flex items-center justify-center space-x-2">
+                           <p class="text-sm text-gray-300 mb-2">${r.name}</p>
+                           <svg class="info-icon w-4 h-4 text-gray-400 hover:text-white mb-2" data-info-key="${r.id}" data-info-type="resource" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                        </div>
+                        <div class="grid grid-cols-2 gap-4 items-center">
+                            <div>
+                                <div class="progress-bar-bg w-full rounded-full h-2.5"><div class="progress-bar-fill ${getColor(r.us)} h-2.5 rounded-full" style="width: ${Math.max(0,r.us)}%"></div></div>
+                                <p class="text-xs mt-1">${Math.round(r.us)}%</p>
+                            </div>
+                            <div>
+                                <div class="progress-bar-bg w-full rounded-full h-2.5"><div class="progress-bar-fill ${getColor(r.bloc)} h-2.5 rounded-full" style="width: ${Math.max(0,r.bloc)}%"></div></div>
+                                <p class="text-xs mt-1">${Math.round(r.bloc)}%</p>
+                            </div>
+                        </div>
+                    </div>
+                    `).join('')}
+                `;
+            }
+
+            // INFO WARFARE MODULE
+            function initializeInfoWarfareViz() {
+                const container = DOM.infoWarfareViz;
+                container.selectAll("*").remove();
+                if (!container.node()) return;
+
+                const { width, height } = container.node().getBoundingClientRect();
+                const svg = container.append("svg").attr("width", width).attr("height", height);
+
+                const nodes = {
+                    'US': { x: width * 0.2, y: height * 0.5 },
+                    'EU': { x: width * 0.35, y: height * 0.2 },
+                    'RU': { x: width * 0.65, y: height * 0.2 },
+                    'CN': { x: width * 0.8, y: height * 0.5 },
+                    'IN': { x: width * 0.6, y: height * 0.8 },
+                    'ME': { x: width * 0.4, y: height * 0.8 },
+                };
+
+                const links = [
+                    { source: nodes.RU, target: nodes.EU, id: 'ru-eu' },
+                    { source: nodes.RU, target: nodes.US, id: 'ru-us' },
+                    { source: nodes.CN, target: nodes.US, id: 'cn-us' },
+                    { source: nodes.CN, target: nodes.IN, id: 'cn-in' },
+                ];
+
+                svg.selectAll("path")
+                    .data(links)
+                    .enter().append("path")
+                    .attr("id", d => `path-${d.id}`)
+                    .attr("class", "info-flow-path")
+                    .attr("d", d => `M ${d.source.x} ${d.source.y} Q ${width/2} ${height/2} ${d.target.x} ${d.target.y}`)
+                    .style("stroke-width", 0);
+
+                svg.selectAll("circle")
+                    .data(Object.entries(nodes))
+                    .enter().append("circle")
+                    .attr("class", "info-map-node")
+                    .attr("cx", d => d[1].x)
+                    .attr("cy", d => d[1].y)
+                    .attr("r", 10);
+
+                svg.selectAll("text")
+                    .data(Object.entries(nodes))
+                    .enter().append("text")
+                    .attr("class", "info-map-node-text")
+                    .attr("x", d => d[1].x)
+                    .attr("y", d => d[1].y + 20)
+                    .text(d => d[0]);
+            }
+
+            function updateInfoWarfareModule() {
+                const s = probabilities;
+                const disinfo = s.s2 * 0.3 + s.s3 * 0.5 + s.s4 * 0.8 + s.s6 * 1.0 - s.s5 * 0.5;
+                const cyber = s.s2 * 0.4 + s.s4 * 0.9 + s.s6 * 0.8 - s.s5 * 0.2;
+                const sentiment = s.s2 * 0.3 + s.s3 * 0.4 + s.s4 * 0.6 + s.s6 * 0.9 - s.s5 * 0.4;
+                
+                const metrics = [
+                    { name: 'Disinformation Volume', value: disinfo },
+                    { name: 'Major Cyber Attacks', value: cyber },
+                    { name: 'Narrative Volatility', value: sentiment }
+                ];
+
+                const getColor = (value) => {
+                    if (value > 66) return 'text-red-400';
+                    if (value > 33) return 'text-amber-400';
+                    return 'text-sky-400';
+                }
+
+                DOM.infoWarfareMetrics.innerHTML = metrics.map(m => `
+                    <div>
+                        <p class="text-sm font-medium text-gray-300">${m.name}</p>
+                        <p class="text-2xl font-bold ${getColor(m.value)}">${m.value.toFixed(0)}<span class="text-lg font-medium text-gray-400">/100</span></p>
+                    </div>
+                `).join('');
+
+                const ru_us_intensity = s.s4 * 0.8 + s.s6 * 1.0 + s.s3 * 0.5;
+                const cn_us_intensity = s.s2 * 0.8 + s.s4 * 0.8 + s.s6 * 0.8;
+                const ru_eu_intensity = s.s2 * 0.7 + s.s6 * 0.9;
+                
+                d3.select('#path-ru-us').style('stroke', '#ef4444').style('stroke-width', ru_us_intensity/10).style('stroke-dasharray', `${100 - ru_us_intensity}, 20`);
+                d3.select('#path-cn-us').style('stroke', '#f97316').style('stroke-width', cn_us_intensity/10).style('stroke-dasharray', `${100 - cn_us_intensity}, 20`);
+                d3.select('#path-ru-eu').style('stroke', '#facc15').style('stroke-width', ru_eu_intensity/15).style('stroke-dasharray', `${100 - ru_eu_intensity}, 20`);
+                d3.select('#path-cn-in').style('stroke', '#a855f7').style('stroke-width', s.s2/15).style('stroke-dasharray', `10, 10`);
+
+                // UPDATE: Enhanced Insight Bubble Content with player context
+                let insightTitle = "";
+                let insightText = "";
+                const isHighRussianActivity = (ru_us_intensity + ru_eu_intensity) > 100;
+                const isHighChineseActivity = cn_us_intensity > 80;
+                const currentScenario = isSimActive ? simWinner : null;
+
+                if (currentScenario === 's4') {
+                    insightTitle = "All-Out Cyber Warfare";
+                    insightText = `
+                        <p>A catastrophic cyber conflict is underway, mirroring the dual-front kinetic crisis.</p>
+                        <b class="block mt-2 text-sm text-red-400">Bloc Activity:</b>
+                        <ul class="list-disc list-inside text-xs">
+                            <li>Russia & China are launching coordinated, destructive attacks on critical U.S. infrastructure (grid, finance, communications).</li>
+                        </ul>
+                        <b class="block mt-2 text-sm text-sky-400">U.S. & Allied Posture:</b>
+                        <ul class="list-disc list-inside text-xs">
+                            <li>All national cyber defense assets are activated. Focus is on continuity of government and preventing societal collapse.</li>
+                        </ul>`;
+                } else if (currentScenario === 's3') {
+                    insightTitle = "Regional Information Conflict";
+                    insightText = `
+                        <p>The information space is a key front in the Caribbean Crisis, aimed at shaping the narrative and isolating the U.S.</p>
+                        <b class="block mt-2 text-sm text-red-400">Bloc Activity:</b>
+                        <ul class="list-disc list-inside text-xs">
+                            <li>Russia is executing a major disinformation campaign to justify the conflict and paint the U.S. as an aggressor in Latin America.</li>
+                            <li>China provides diplomatic cover and engages in opportunistic cyber espionage while the U.S. is distracted.</li>
+                        </ul>
+                        <b class="block mt-2 text-sm text-sky-400">U.S. & Allied Posture:</b>
+                        <ul class="list-disc list-inside text-xs">
+                           <li>Focus on "pre-bunking" false narratives and providing intelligence to regional allies to counter propaganda.</li>
+                        </ul>`;
+                } else if (currentScenario === 's5') {
+                    insightTitle = "Cooperative Cyber Environment";
+                    insightText = `
+                        <p>A major de-escalation is underway, with focus shifting to non-state threats.</p>
+                        <b class="block mt-2 text-sm text-green-400">Joint Activity:</b>
+                        <ul class="list-disc list-inside text-xs">
+                            <li>State-sponsored attacks have ceased. The U.S., China, and Russia are in talks to establish norms of behavior in cyberspace.</li>
+                            <li>The primary threat has shifted to joint operations against transnational cybercrime syndicates.</li>
+                        </ul>`;
+                } else if (isHighRussianActivity && isHighChineseActivity || currentScenario === 's2' || currentScenario === 's6') {
+                    insightTitle = "Coordinated Bloc Information Offensive";
+                    insightText = `
+                        <p>A unified C-I-R-NK information offensive is underway, characterized by a clear division of labor.</p>
+                        <b class="block mt-2 text-sm text-red-400">Bloc Activity:</b>
+                        <ul class="list-disc list-inside text-xs">
+                           <li><b>Russia:</b> Executes widespread disinformation campaigns to fracture U.S. alliances and sow domestic chaos.</li>
+                           <li><b>China:</b> Conducts sophisticated cyber espionage against critical U.S. tech, defense, and industrial sectors.</li>
+                        </ul>
+                        <b class="block mt-2 text-sm text-sky-400">U.S. & Allied Posture:</b>
+                        <ul class="list-disc list-inside text-xs">
+                            <li>U.S. Cyber Command is in a "Defend Forward" posture. The State Department is focused on rapid counter-messaging and attribution.</li>
+                        </ul>`;
+                } else if (isHighRussianActivity) {
+                    insightTitle = "Russian-Led Disinformation Campaign";
+                    insightText = `
+                        <p>Russia is the dominant actor in the information space, leveraging its established playbook.</p>
+                         <b class="block mt-2 text-sm text-red-400">Bloc Activity:</b>
+                        <ul class="list-disc list-inside text-xs">
+                            <li>Focus is on using social media bots and state-sponsored news to sow division, particularly regarding the war in Ukraine and U.S. domestic politics.</li>
+                        </ul>
+                        <b class="block mt-2 text-sm text-sky-400">U.S. & Allied Posture:</b>
+                        <ul class="list-disc list-inside text-xs">
+                            <li>Efforts are centered on attribution to impose diplomatic costs and bolstering European media resilience.</li>
+                        </ul>`;
+                } else if (isHighChineseActivity) {
+                    insightTitle = "Chinese-Led Economic & Tech Espionage";
+                    insightText = `
+                        <p>China is the primary actor, focusing on long-term strategic and economic advantage.</p>
+                         <b class="block mt-2 text-sm text-red-400">Bloc Activity:</b>
+                        <ul class="list-disc list-inside text-xs">
+                            <li>Large-scale intellectual property theft and intelligence gathering via cyber means. Disinformation is more subtle, aimed at promoting China's economic and governance models.</li>
+                        </ul>
+                        <b class="block mt-2 text-sm text-sky-400">U.S. & Allied Posture:</b>
+                        <ul class="list-disc list-inside text-xs">
+                            <li>Focus is on hardening network defenses of the industrial base and using targeted sanctions against involved entities.</li>
+                        </ul>`;
+                } else {
+                    insightTitle = "Baseline Cyber Espionage";
+                    insightText = `
+                        <p>The information space is relatively calm, with standard intelligence operations underway.</p>
+                        <b class="block mt-2 text-sm text-amber-400">General Activity:</b>
+                        <ul class="list-disc list-inside text-xs">
+                           <li>Covert intelligence gathering by all major powers remains the norm. Low-level Russian disinformation continues, but without the intensity of a major campaign.</li>
+                        </ul>
+                        <b class="block mt-2 text-sm text-sky-400">U.S. & Allied Posture:</b>
+                        <ul class="list-disc list-inside text-xs">
+                            <li>Standard monitoring and network defense operations are in effect. Public-private partnerships share routine threat intelligence.</li>
+                        </ul>`;
+                }
+                
+                DOM.infoWarfareInsightTitle.textContent = insightTitle;
+                DOM.infoWarfareInsightContent.innerHTML = insightText;
+            }
+
+            // CORE LOGIC
+            function updateDisplays() { 
+                for (const key in likelihoodScores) { 
+                    if (DOM.displays[key]) {
+                        DOM.displays[key].textContent = `${Math.round(likelihoodScores[key])}`; 
+                        DOM.sliders[key].value = likelihoodScores[key]; 
+                    }
+                } 
+            }
+            
+            function updateImpactViz() {
+                 let baselineImpacts = {};
+                for (const impactType in scenarioImpacts) {
+                    let totalScore = Object.values(baselineScores).reduce((a,b) => a+b, 0);
+                    baselineImpacts[impactType] = Object.keys(baselineScores).reduce((sum, scenario) => { return sum + (baselineScores[scenario] / totalScore) * scenarioImpacts[impactType][scenario]; }, 0);
+                }
+
+                currentImpacts = {};
+                if (isSimActive && simWinner) {
+                    DOM.impactDescription.textContent = `Displaying direct impacts for simulated outcome: ${simWinner.toUpperCase()}.`;
+                    Object.keys(scenarioImpacts).forEach(key => { currentImpacts[key] = scenarioImpacts[key][simWinner]; });
+                } else {
+                    DOM.impactDescription.textContent = `Weighted-average risk based on current probabilities.`;
+                    for (const impactType in scenarioImpacts) {
+                        currentImpacts[impactType] = Object.keys(probabilities).reduce((sum, scenario) => { return sum + (probabilities[scenario] / 100) * scenarioImpacts[impactType][scenario]; }, 0);
+                    }
+                }
+
+                Object.keys(meterUpdaters).forEach(key => meterUpdaters[key](currentImpacts[key], baselineImpacts[key]));
+
+                if (radarChart && !DOM.radarContainer.classList.contains('hidden')) {
+                   const categories = impactCategories[currentRadarView];
+                   const currentRadarData = categories.map(cat => ({ axis: cat.name, value: currentImpacts[cat.id] }));
+                   const baselineRadarData = categories.map(cat => ({ axis: cat.name, value: baselineImpacts[cat.id] }));
+                   radarChart(currentRadarData, baselineRadarData);
+                }
+            }
+            
+            function updatePlaybookContent(mode) {
+                const content = playbookData[mode] || playbookData['baseline'];
+                DOM.insightContents.military.innerHTML = content.military;
+                DOM.insightContents.political.innerHTML = content.political;
+                DOM.insightContents.financial.innerHTML = content.financial;
+                DOM.insightContents.cyber.innerHTML = content.cyber;
+            }
+
+            function updateThreatLevels() {
+                let threatProbs;
+                if(isSimActive && simWinner){
+                    threatProbs = {s1:0, s2:0, s3:0, s4:0, s5:0, s6:0, [simWinner]: 100};
+                } else {
+                    threatProbs = probabilities;
+                }
+                const crisisProb = threatProbs.s3 + threatProbs.s4;
+                const cohesiveBlocProb = threatProbs.s2;
+                const threatTaiwanEl = DOM.insightContents.military.querySelector('#threat-taiwan');
+                const threatUkraineEl = DOM.insightContents.military.querySelector('#threat-ukraine');
+                const threatKoreaEl = DOM.insightContents.military.querySelector('#threat-korea');
+                const threatEls = [threatTaiwanEl, threatUkraineEl, threatKoreaEl];
+
+                threatEls.forEach(el => {
+                    if(!el) return;
+                    let level = 'LOW'; let bgColor = 'bg-sky-500'; let threatScore = 0;
+                    if (el.id === 'threat-taiwan') threatScore = cohesiveBlocProb * 0.5 + crisisProb;
+                    if (el.id === 'threat-ukraine') threatScore = cohesiveBlocProb * 0.3 + crisisProb * 0.8;
+                    if (el.id === 'threat-korea') threatScore = threatProbs.s4 * 1.5;
+                    if (threatScore > 50) { level = 'SEVERE'; bgColor = 'bg-red-700'; }
+                    else if (threatScore > 35) { level = 'HIGH'; bgColor = 'bg-red-500'; }
+                    else if (threatScore > 20) { level = 'ELEVATED'; bgColor = 'bg-amber-500'; }
+                    el.textContent = level;
+                    el.className = `threat-level text-lg font-bold my-2 p-2 rounded text-center text-white ${bgColor}`;
+                });
+            }
+             function normalizeScoresToProbabilities() {
+                let modifiedScores = { ...likelihoodScores };
+                Object.keys(selectedStrategies).forEach(actor => {
+                    const strategy = selectedStrategies[actor];
+                    if (strategyModifiers[actor] && strategyModifiers[actor][strategy]) {
+                        const modifiers = strategyModifiers[actor][strategy];
+                        Object.keys(modifiers).forEach(sKey => {
+                            if (modifiedScores.hasOwnProperty(sKey)) {
+                                modifiedScores[sKey] += modifiers[sKey];
+                                if (modifiedScores[sKey] < 0) modifiedScores[sKey] = 0;
+                            }
+                        });
+                    }
+                });
+                const totalScore = Object.values(modifiedScores).reduce((sum, score) => sum + score, 0);
+                if (totalScore === 0) {
+                    const numScenarios = Object.keys(modifiedScores).length;
+                    Object.keys(modifiedScores).forEach(key => { probabilities[key] = 100 / numScenarios; });
+                    return;
+                }
+                Object.keys(modifiedScores).forEach(key => { probabilities[key] = (modifiedScores[key] / totalScore) * 100; });
+            }
+
+            function updateAll() { 
+                normalizeScoresToProbabilities();
+                updateDisplays(); 
+                updateChart(); 
+                updateImpactViz(); 
+                updatePlaybookContent(isSimActive ? simWinner : 'baseline');
+                updateThreatLevels(); 
+                updateHotspots();
+                updateKpis();
+                updateResourceMonitor();
+                updateInfoWarfareModule();
+            }
+            
+            function exitSimulationMode() {
+                if (!isSimActive) return;
+                isSimActive = false;
+                simWinner = null;
+                DOM.simActiveBanner.style.display = 'none';
+                Object.values(DOM.scenarioCards).forEach(c => c.classList.remove('highlight'));
+                updateAll();
+            }
+
+            Object.keys(DOM.sliders).forEach(key => {
+                DOM.sliders[key].addEventListener('input', (e) => {
+                    exitSimulationMode();
+                    if (preWildcardScores) {
+                        likelihoodScores = { ...preWildcardScores };
+                        preWildcardScores = null;
+                        DOM.wildcardActiveBanner.style.display = 'none';
+                    }
+                    likelihoodScores[key] = parseFloat(e.target.value);
+                    updateAll();
+                });
+            });
+            
+            function renderStrategyContent(actor) {
+                const options = strategyOptions[actor]; let content = '<div class="space-y-3">';
+                options.forEach(opt => { const isActive = selectedStrategies[actor] === opt.id ? 'active' : ''; content += `<div class="flex items-center space-x-2"><div class="strategy-btn flex-grow ${isActive}" data-actor="${actor}" data-strategy="${opt.id}"><h4 class="font-semibold">${opt.name}</h4><p class="text-xs text-gray-300">${opt.desc}</p></div><svg class="info-icon w-5 h-5 text-gray-400 hover:text-white" data-actor="${actor}" data-strategy="${opt.id}" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg></div>`; });
+                content += '</div>'; DOM.actorStrategyContent.innerHTML = content;
+            }
+
+            DOM.actorStrategyTabs.addEventListener('click', e => {
+                if (e.target.classList.contains('actor-tab')) {
+                    DOM.actorStrategyTabs.querySelectorAll('.actor-tab').forEach(tab => tab.classList.remove('active'));
+                    e.target.classList.add('active'); renderStrategyContent(e.target.dataset.actor);
+                }
+            });
+            DOM.actorStrategyContent.addEventListener('click', e => {
+                exitSimulationMode();
+                const selectedBtn = e.target.closest('.strategy-btn');
+                const infoBtn = e.target.closest('.info-icon');
+                if (selectedBtn) {
+                    const actor = selectedBtn.dataset.actor; const strategy = selectedBtn.dataset.strategy;
+                    selectedStrategies[actor] = strategy; 
+                    renderStrategyContent(actor);
+                    updateAll();
+                }
+                if(infoBtn){
+                    const actor = infoBtn.dataset.actor; const strategy = infoBtn.dataset.strategy;
+                    const details = strategyOptions[actor].find(opt => opt.id === strategy);
+                    DOM.modalTitle.textContent = `${details.name} Posture`;
+                    DOM.modalContent.innerHTML = `<p>${details.reasoning}</p>`;
+                    DOM.strategyModal.classList.remove('hidden');
+                }
+            });
+            
+            // MODAL CLOSE LOGIC
+            DOM.modalCloseBtn.addEventListener('click', () => DOM.strategyModal.classList.add('hidden'));
+            DOM.strategyModal.addEventListener('click', (e) => { if(e.target === DOM.strategyModal) { DOM.strategyModal.classList.add('hidden'); }});
+            DOM.hotspotModalCloseBtn.addEventListener('click', () => DOM.hotspotModal.classList.add('hidden'));
+            DOM.hotspotModal.addEventListener('click', (e) => { if(e.target === DOM.hotspotModal) { DOM.hotspotModal.classList.add('hidden'); }});
+            DOM.kpiModalCloseBtn.addEventListener('click', () => DOM.kpiModal.classList.add('hidden'));
+            DOM.kpiModal.addEventListener('click', (e) => { if(e.target === DOM.kpiModal) { DOM.kpiModal.classList.add('hidden'); }});
+            DOM.wildcardModalCloseBtn.addEventListener('click', () => DOM.wildcardModal.classList.add('hidden'));
+            DOM.wildcardModal.addEventListener('click', (e) => { if(e.target === DOM.wildcardModal) { DOM.wildcardModal.classList.add('hidden'); }});
+            DOM.infoModalCloseBtn.addEventListener('click', () => DOM.infoModal.classList.add('hidden'));
+            DOM.infoModal.addEventListener('click', (e) => { if(e.target === DOM.infoModal) { DOM.infoModal.classList.add('hidden'); }});
+
+
+            document.addEventListener('click', (e) => {
+                // Close insight bubble on outside click
+                if (DOM.infoWarfareInsightBubble.style.display === 'block' && !DOM.infoWarfareInsightBubble.contains(e.target) && !DOM.infoWarfareInsightBtn.contains(e.target)) {
+                    DOM.infoWarfareInsightBubble.style.display = 'none';
+                }
+
+                const infoIcon = e.target.closest('.info-icon');
+                if (infoIcon && infoIcon.dataset.infoKey) {
+                    const key = infoIcon.dataset.infoKey;
+                    const type = infoIcon.dataset.infoType;
+                    let infoData;
+
+                    if (type === 'kpi') {
+                        infoData = kpiInfo[key];
+                    } else if (type === 'resource') {
+                        infoData = resourceInfo[key];
+                    } else if (type === 'section') {
+                        infoData = sectionInfo[key];
+                    }
+                    
+                    if (infoData) {
+                        DOM.infoModalTitle.textContent = infoData.title;
+                        DOM.infoModalContent.innerHTML = `<p>${infoData.description}</p>`;
+                        DOM.infoModal.classList.remove('hidden');
+                    }
+                }
+            });
+
+
+            DOM.kpiContainer.addEventListener('click', (e) => {
+                 const kpiCard = e.target.closest('.kpi-card');
+                if (kpiCard && !e.target.closest('.info-icon')) {
+                    const kpiId = kpiCard.dataset.kpi;
+                    openKpiModal(kpiId);
+                }
+            });
+            
+            DOM.runSimButton.addEventListener('click', () => {
+                const iterations = 100000;
+                let results = { s1: 0, s2: 0, s3: 0, s4: 0, s5:0, s6:0 };
+                const probArray = Object.values(probabilities);
+                const probKeys = Object.keys(probabilities);
+
+
+                for (let i = 0; i < iterations; i++) {
+                    let rand = Math.random() * 100; let cumulative = 0;
+                    for (let j = 0; j < probArray.length; j++) {
+                        cumulative += probArray[j];
+                        if (rand < cumulative) { 
+                            results[probKeys[j]]++; 
+                            break; 
+                        }
+                    }
+                }
+                simWinner = Object.keys(results).reduce((a, b) => results[a] > results[b] ? a : b);
+                isSimActive = true;
+
+                // NEW: Set actor strategies based on the winning scenario
+                const newStrategies = scenarioDrivenStrategies[simWinner];
+                if (newStrategies) {
+                    selectedStrategies = newStrategies;
+                    const activeActor = DOM.actorStrategyTabs.querySelector('.actor-tab.active').dataset.actor;
+                    renderStrategyContent(activeActor);
+                }
+
+                Object.values(DOM.scenarioCards).forEach(c => c.classList.remove('highlight'));
+                DOM.scenarioCards[simWinner].classList.add('highlight');
+                DOM.simActiveBanner.style.display = 'block';
+                updateAll();
+            });
+
+            DOM.resetButton.addEventListener('click', () => {
+                exitSimulationMode();
+                DOM.wildcardActiveBanner.style.display = 'none';
+                preWildcardScores = null;
+                likelihoodScores = { ...baselineScores };
+                selectedStrategies = { us: 'baseline', cn: 'baseline', ru: 'baseline', in: 'baseline', eu: 'baseline', me: 'baseline' };
+                renderStrategyContent('us');
+                DOM.actorStrategyTabs.querySelectorAll('.actor-tab').forEach(tab => tab.classList.remove('active'));
+                DOM.actorStrategyTabs.querySelector('[data-actor="us"]').classList.add('active');
+                updateAll();
+            });
+
+            DOM.wildcardButton.addEventListener('click', () => {
+                const event = wildcardEvents[Math.floor(Math.random() * wildcardEvents.length)];
+                
+                if (!preWildcardScores) {
+                    preWildcardScores = { ...likelihoodScores };
+                }
+                
+                DOM.wildcardModalContent.innerHTML = `
+                    <h4 class="font-bold text-lg">${event.title}</h4>
+                    <p>${event.description}</p>
+                    <p class="text-xs text-gray-400 mt-2">Scenario likelihoods have been adjusted. Change sliders to override.</p>`;
+                DOM.wildcardModal.classList.remove('hidden');
+                
+                DOM.wildcardActiveBanner.innerHTML = `<b>WILDCARD ACTIVE:</b> ${event.title}`;
+                DOM.wildcardActiveBanner.style.display = 'block';
+
+                Object.keys(event.modifiers).forEach(key => {
+                    likelihoodScores[key] += event.modifiers[key];
+                    if (likelihoodScores[key] < 0) likelihoodScores[key] = 0;
+                    if (likelihoodScores[key] > 100) likelihoodScores[key] = 100;
+                });
+                updateAll();
+            });
+
+            // TABS LOGIC
+            DOM.mainTabs.forEach(tab => {
+                tab.addEventListener('click', () => {
+                    DOM.mainTabs.forEach(item => item.classList.remove('active')); tab.classList.add('active');
+                    const targetId = 'content-' + tab.dataset.content;
+                    Object.keys(DOM.mainContents).forEach(key => {
+                        if (DOM.mainContents[key]) DOM.mainContents[key].classList.toggle('hidden', `content-${key}` !== targetId);
+                    });
+                });
+            });
+
+            DOM.regionalTabs.forEach(tab => {
+                tab.addEventListener('click', () => {
+                    DOM.regionalTabs.forEach(item => item.classList.remove('active')); tab.classList.add('active');
+                    const targetId = 'reg-content-' + tab.dataset.content;
+                    Object.keys(DOM.regionalContents).forEach(key => {
+                        DOM.regionalContents[key].classList.toggle('hidden', `reg-content-${key}` !== targetId);
+                    });
+                });
+            });
+
+            DOM.vizMeterBtn.addEventListener('click', () => {
+                DOM.vizMeterBtn.classList.add('active'); DOM.vizRadarBtn.classList.remove('active');
+                DOM.meterContainer.classList.remove('hidden'); DOM.radarContainer.classList.add('hidden');
+            });
+
+            DOM.vizRadarBtn.addEventListener('click', () => {
+                DOM.vizRadarBtn.classList.add('active'); DOM.vizMeterBtn.classList.remove('active');
+                DOM.radarContainer.classList.remove('hidden'); DOM.meterContainer.classList.add('hidden');
+                initializeRadarChart(impactCategories[currentRadarView]); updateImpactViz();
+            });
+            
+            DOM.radarMacroBtn.addEventListener('click', () => {
+                currentRadarView = 'macro'; DOM.radarMacroBtn.classList.add('active'); DOM.radarStrategicBtn.classList.remove('active');
+                initializeRadarChart(impactCategories.macro); updateImpactViz();
+            });
+            DOM.radarStrategicBtn.addEventListener('click', () => {
+                currentRadarView = 'strategic'; DOM.radarStrategicBtn.classList.add('active'); DOM.radarMacroBtn.classList.remove('active');
+                initializeRadarChart(impactCategories.strategic); updateImpactViz();
+            });
+
+            DOM.insightTabs.forEach(tab => {
+                tab.addEventListener('click', () => {
+                    DOM.insightTabs.forEach(item => item.classList.remove('active')); tab.classList.add('active');
+                    Object.keys(DOM.insightContents).forEach(key => { DOM.insightContents[key].classList.toggle('hidden', key !== tab.dataset.tab); });
+                });
+            });
+            
+            // NEW: Insight Bubble Toggle
+            DOM.infoWarfareInsightBtn.addEventListener('click', (e) => {
+                e.stopPropagation(); // Prevent the global click listener from closing it immediately
+                const isHidden = DOM.infoWarfareInsightBubble.style.display === 'none' || DOM.infoWarfareInsightBubble.style.display === '';
+                DOM.infoWarfareInsightBubble.style.display = isHidden ? 'block' : 'none';
+            });
+            
+            // INJECT DYNAMIC CONTENT
+            DOM.regionalContents.africa.innerHTML = `<h3 class="text-lg font-bold text-white mb-4">Africa: A Continent of Competing Priorities</h3><p class="text-sm text-gray-300 mb-6">The impact of global competition will be filtered through pressing local issues like counter-terrorism in the Sahel, political instability, and the economic dynamics of resource extraction.</p><div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6"><div><h4 class="font-semibold text-white mb-2">Key Vulnerabilities</h4><ul class="list-disc list-inside space-y-2 text-gray-300 text-sm"><li><b>Security:</b> Countering extremist groups, managing coups.</li><li><b>Economy:</b> High debt burdens, infrastructure deficits.</li><li><b>Sovereignty:</b> Pushback against perceived neo-colonial influence.</li></ul></div><div><h4 class="font-semibold text-white mb-2">Bloc vs. U.S. Strategy</h4><ul class="list-disc list-inside space-y-2 text-gray-300 text-sm"><li><b>Bloc:</b> Russia offers security with no conditions. China offers infrastructure.</li><li><b>U.S.:</b> Counter-terrorism, health initiatives, aid tied to governance.</li></ul></div></div><h4 class="font-semibold text-white mb-2">Scenario Impacts</h4><div class="overflow-x-auto"><table class="w-full text-sm text-left"><tbody><tr class="border-t border-gray-700"><td class="p-3 font-medium text-sky-300">S1</td><td class="p-3">Nations skillfully play powers against each other for competing deals.</td></tr><tr class="border-t border-gray-700"><td class="p-3 font-medium text-amber-300">S2</td><td class="p-3">A unified state-centric model becomes attractive to autocratic leaders.</td></tr><tr class="border-t border-gray-700"><td class="p-3 font-medium text-red-400">S3/S4</td><td class="p-3">U.S. diversion creates a power vacuum, exploited by PMCs and extremist groups.</td></tr></tbody></table></div>`;
+            DOM.regionalContents.latam.innerHTML = `<h3 class="text-lg font-bold text-white mb-4">Latin America: The Economic & Ideological Battleground</h3><p class="text-sm text-gray-300 mb-6">Competition here is about economic influence, tech standards (5G), and political alignment, complicated by historical skepticism of U.S. intervention.</p><div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6"><div><h4 class="font-semibold text-white mb-2">Key Vulnerabilities</h4><ul class="list-disc list-inside space-y-2 text-gray-300 text-sm"><li><b>Economy:</b> Need for diverse investment, inflation.</li><li><b>Security:</b> Transnational crime, migrant crises.</li><li><b>Politics:</b> Ideological divides, instability.</li></ul></div><div><h4 class="font-semibold text-white mb-2">Bloc vs. U.S. Strategy</h4><ul class="list-disc list-inside space-y-2 text-gray-300 text-sm"><li><b>Bloc:</b> China offers trade/loans. Russia offers diplomatic/disinformation support.</li><li><b>U.S.:</b> Leverages trade agreements, counternarcotics cooperation.</li></ul></div></div><h4 class="font-semibold text-white mb-2">Scenario Impacts</h4><div class="overflow-x-auto"><table class="w-full text-sm text-left"><tbody><tr class="border-t border-gray-700"><td class="p-3 font-medium text-sky-300">S1</td><td class="p-3">Nations like Brazil balance relations, getting Chinese investment and U.S. security.</td></tr><tr class="border-t border-gray-700"><td class="p-3 font-medium text-amber-300">S2</td><td class="p-3">Sino-Russian axis offers a powerful alternative, dividing the hemisphere.</td></tr><tr class="border-t border-gray-700"><td class="p-3 font-medium text-red-400">S3</td><td class="p-3">A Venezuela crisis triggers massive refugee flows, overwhelming regional capacity.</td></tr></tbody></table></div>`;
+            DOM.regionalContents.caribbean.innerHTML = `<h3 class="text-lg font-bold text-white mb-4">The Caribbean: America's "Third Border"</h3><p class="text-sm text-gray-300 mb-6">For small island nations, the stakes are existential due to their proximity to the U.S. and economic and environmental vulnerability.</p><div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6"><div><h4 class="font-semibold text-white mb-2">Key Vulnerabilities</h4><ul class="list-disc list-inside space-y-2 text-gray-300 text-sm"><li><b>Security:</b> Counternarcotics, energy security (Guyana boom).</li><li><b>Economy:</b> Reliant on tourism/finance, easily disrupted.</li><li><b>Environment:</b> Existential threat from climate change.</li></ul></div><div><h4 class="font-semibold text-white mb-2">Bloc vs. U.S. Strategy</h4><ul class="list-disc list-inside space-y-2 text-gray-300 text-sm"><li><b>Bloc:</b> China's "stadium diplomacy" and port loans. India's soft power.</li><li><b>U.S.:</b> Dominant security partner, source of tourism and disaster relief.</li></ul></div></div><h4 class="font-semibold text-white mb-2">Scenario Impacts</h4><div class="overflow-x-auto"><table class="w-full text-sm text-left"><tbody><tr class="border-t border-gray-700"><td class="p-3 font-medium text-sky-300">S1</td><td class="p-3">CARICOM leverages diplomacy to attract investment while under U.S. security umbrella.</td></tr><tr class="border-t border-gray-700"><td class="p-3 font-medium text-amber-300">S2</td><td class="p-3">Nations face immense pressure over port access, risking relations with U.S. or China.</td></tr><tr class="border-t border-gray-700"><td class="p-3 font-medium text-red-400">S3</td><td class="p-3">Catastrophic. Tourism evaporates, shipping is halted, region becomes militarized zone.</td></tr></tbody></table></div>`;
+            
+            const actorData = {
+                "U.S.": { color: "text-blue-300", obj: "Maintain global dominance; prevent rise of a peer competitor axis.", levers: "USD/SWIFT, global military presence, alliances (NATO, Quad).", constraints: "Political polarization, war fatigue, stretched resources.", redlines: "Foreign military base in Caribbean; attack on treaty ally." },
+                "China": { color: "text-red-300", obj: "Displace U.S. in Indo-Pacific; secure resources; create a Sino-centric global order.", levers: "Economic coercion (BRI), technological dominance (5G), world's largest navy.", constraints: "Slowing economy, demographic decline, energy insecurity.", redlines: "Formal Taiwanese independence; blockade of Malacca Strait." },
+                "India": { color: "text-orange-300", obj: "Maintain strategic autonomy; rise as a leading power; counter China.", levers: "Demographics, growing economy, key geography, multi-alignment diplomacy.", constraints: "Border disputes with China/Pakistan, infrastructure deficit.", redlines: "Chinese military base in Sri Lanka/Myanmar; loss of territory in Himalayas." },
+                "Russia": { color: "text-yellow-300", obj: "Undermine U.S./NATO; re-establish sphere of influence; survive sanctions.", levers: "Energy exports, nuclear arsenal, disinformation, spoiler role at UN.", constraints: "Protracted war in Ukraine, demographic crisis, technological lag.", redlines: "Direct NATO intervention in Ukraine; loss of Crimea." },
+                "E.U.": { color: "text-blue-400", obj: "Preserve regional stability & economic prosperity; manage security on eastern flank.", levers: "Single market access, regulatory power, diplomacy.", constraints: "Internal political divisions, reliance on U.S. for hard security.", redlines: "Collapse of Ukrainian sovereignty; major disruption to energy imports." },
+                "Mid. East": { color: "text-green-400", obj: "Ensure regime stability; maximize hydrocarbon revenue; avoid being drawn into great power conflict.", levers: "Control of global energy prices (OPEC+), sovereign wealth funds.", constraints: "Sectarian divides, regional rivalries (e.g., Iran), post-oil economic transitions.", redlines: "Direct military intervention by a great power; sustained blockade of the Strait of Hormuz." }
+            };
+            const actorsContainer = document.getElementById('content-actors');
+            actorsContainer.innerHTML = '';
+            for(const actor in actorData) {
+                const d = actorData[actor];
+                actorsContainer.innerHTML += `<div class="actor-card space-y-2"><h4 class="font-bold ${d.color}">${actor}</h4><div><h5 class="text-xs font-semibold text-gray-200">Objective</h5><p class="text-xs text-gray-300">${d.obj}</p></div><div><h5 class="text-xs font-semibold text-gray-200">Levers</h5><p class="text-xs text-gray-300">${d.levers}</p></div><div><h5 class="text-xs font-semibold text-gray-200">Constraints</h5><p class="text-xs text-gray-300">${d.constraints}</p></div><div><h5 class="text-xs font-semibold text-gray-200">Red Lines</h5><p class="text-xs text-gray-300">${d.redlines}</p></div></div>`;
+            }
+
+            // INITIALIZE
+            async function loadDataAndInitialize() {
+                try {
+                    worldAtlasData = await d3.json('https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json');
+                    initializeHotspotMap();
+                    renderStrategyContent('us');
+                    initializeChart();
+                    initializeInfoWarfareViz();
+                    updateAll();
+                } catch (error) {
+                    console.error("Failed to load map data:", error);
+                    DOM.hotspotMapContainer.innerHTML = `<p class="text-red-400 text-center">Could not load map data. Please check your connection.</p>`;
+                    renderStrategyContent('us');
+                    initializeChart();
+                    initializeInfoWarfareViz();
+                    updateAll();
+                }
+            }
+            loadDataAndInitialize();
+            
+            window.addEventListener('resize', () => { 
+                initializeChart(); 
+                initializeHotspotMap();
+                initializeInfoWarfareViz();
+                updateKpis();
+                if(!DOM.radarContainer.classList.contains('hidden')) { 
+                    initializeRadarChart(impactCategories[currentRadarView]); 
+                    updateImpactViz(); 
+                } 
+                updateAll();
+            });
+        });
+    </script>
+
+</body>
+</html>
